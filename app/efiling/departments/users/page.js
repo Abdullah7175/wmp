@@ -112,7 +112,8 @@ export default function DepartmentUsers() {
         user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         user.department_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        user.efiling_role_name?.toLowerCase().includes(searchTerm.toLowerCase())
+        user.efiling_role_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        user.employee_id?.includes(searchTerm.toLowerCase())
     );
 
     // Calculate pagination

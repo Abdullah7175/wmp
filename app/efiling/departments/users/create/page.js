@@ -465,13 +465,14 @@ export default function CreateEfilingUser() {
                                 </div>
 
                                 <div>
-                                    <Label htmlFor="google_email">Google Email (Optional)</Label>
+                                    <Label htmlFor="google_email">Google Email *</Label>
                                     <Input
                                         id="google_email"
                                         type="email"
                                         value={formData.google_email}
                                         onChange={(e) => handleInputChange('google_email', e.target.value)}
                                         placeholder="Enter Google account email for authentication"
+                                        required
                                     />
                                     <p className="text-sm text-gray-500 mt-1">
                                         Used for Google OAuth authentication during e-signature process
@@ -604,7 +605,7 @@ export default function CreateEfilingUser() {
                                     </Select>
                                 </div>
 
-                                <div>
+                                {/* <div>
                                     <Label htmlFor="max_concurrent_files">Max Concurrent Files</Label>
                                     <Input
                                         id="max_concurrent_files"
@@ -614,11 +615,11 @@ export default function CreateEfilingUser() {
                                         min="1"
                                         max="50"
                                     />
-                                </div>
+                                </div> */}
                             </div>
 
                             {/* Permissions */}
-                            <div className="space-y-4">
+                            {/* <div className="space-y-4">
                                 <div className="space-y-3">
                                     <Label className="text-sm font-medium">Permissions</Label>
                                     
@@ -667,7 +668,7 @@ export default function CreateEfilingUser() {
                                         <Label htmlFor="can_transfer_files" className="text-sm">Can Transfer Files</Label>
                                     </div>
                                 </div>
-                            </div>
+                            </div> */}
                         </div>
 
                         <div className="flex justify-end gap-4 pt-6 border-t">
