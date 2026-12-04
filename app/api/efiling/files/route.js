@@ -533,11 +533,11 @@ export async function GET(request) {
 
             query += ` ORDER BY f.id, f.created_at DESC`;
 
-            const listLimit = parseIntegerParam(searchParams.get('limit'), 'limit');
-            if (listLimit) {
-                query += ` LIMIT $${paramIndex}`;
-                params.push(Math.min(listLimit, 500));
-            }
+            // const listLimit = parseIntegerParam(searchParams.get('limit'), 'limit');
+            // if (listLimit) {
+            //     query += ` LIMIT $${paramIndex}`;
+            //     params.push(Math.min(listLimit, 500));
+            // }
             
             const result = await client.query(query, params);
             
