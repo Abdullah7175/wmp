@@ -3,7 +3,7 @@
 import "@/app/efiling/components/TipTapEditor.css";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 
-const KWSC_ADDRESS =
+export const KWSC_ADDRESS =
     "Chairman Secretariat 1st Floor, Block-F, 9th Mile Karsaz, Shahrah-e-Faisal, Karachi";
 
 function formatLetterDate(daak) {
@@ -28,9 +28,10 @@ export default function DaakLetterDocument({ daak }) {
         daak.creator_department_name ||
         daak.department_name ||
         "";
-    const officeLine = departmentName
-        ? `Office of ${departmentName}`
-        : "Office of —";
+    const officeLine =
+        daak.letterhead_office?.trim() ||
+        (departmentName ? `Office of ${departmentName}` : "Office of —");
+    const addressLine = daak.letterhead_address?.trim() || KWSC_ADDRESS;
 
     const reference =
         daak.reference_number ||
@@ -65,7 +66,7 @@ export default function DaakLetterDocument({ daak }) {
                             {officeLine}
                         </p>
                         <p className="text-[11px] md:text-[12px] mt-1 leading-snug border-b border-black pb-0.5 inline-block max-w-full">
-                            {KWSC_ADDRESS}
+                            {addressLine}
                         </p>
                     </div>
                 </header>

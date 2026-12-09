@@ -4,6 +4,9 @@ import { auth } from '@/auth';
 import { ensureDaakLetterSchema, normalizeDaakRecipients } from '@/lib/efilingDaakHelpers';
 import { replaceDaakRecipients } from '@/lib/efilingDaakRecipients';
 
+const cleanLetterhead = (v, max) =>
+    (typeof v === 'string' ? v.trim().slice(0, max) : '') || null;
+
 async function getEfilingUserId(session, client) {
     if (session?.user && [1, 2].includes(parseInt(session.user.role))) {
         const adminEfiling = await client.query(
@@ -210,6 +213,8 @@ export async function PUT(request, { params }) {
             to_header,
             organization_name,
             letter_date,
+            letterhead_office,
+            letterhead_address,
             to_recipients,
             cc_recipients,
         } = body;
@@ -276,6 +281,14 @@ export async function PUT(request, { params }) {
         if (letter_date !== undefined) {
             updateFields.push(`letter_date = $${paramCount++}`);
             updateValues.push(letter_date || null);
+        }
+        if (letterhead_office !== undefined) {
+            updateFields.push(`letterhead_office = $${paramCount++}`);
+            updateValues.push(cleanLetterhead(letterhead_office, 255));
+        }
+        if (letterhead_address !== undefined) {
+            updateFields.push(`letterhead_address = $${paramCount++}`);
+            updateValues.push(cleanLetterhead(letterhead_address, 500));
         }
 
         if (updateFields.length === 0 && !recipientsProvided) {

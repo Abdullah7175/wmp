@@ -14,6 +14,7 @@ import { X, Plus, Save, Send, ArrowLeft, Loader2, AlertCircle, User, Building, S
 import { useToast } from "@/hooks/use-toast";
 import TipTapEditor from "@/app/efiling/components/TipTapEditor";
 import SearchableSelect from "@/components/ui/searchable-select";
+import { KWSC_ADDRESS } from "@/app/efiling/components/DaakLetterDocument";
 import {
     Dialog,
     DialogContent,
@@ -56,6 +57,8 @@ export default function EditDaakPage() {
         to_header: "",
         organization_name: "KW&SC",
         letter_date: new Date().toISOString().slice(0, 10),
+        letterhead_office: "",
+        letterhead_address: KWSC_ADDRESS,
     });
 
     // Form validation errors
@@ -119,6 +122,10 @@ export default function EditDaakPage() {
             to_header: d.to_header || "",
             organization_name: d.organization_name || "KW&SC",
             letter_date: d.letter_date ? toLocalDate(d.letter_date) : "",
+            letterhead_office:
+                d.letterhead_office ||
+                (d.creator_department_name ? `Office of ${d.creator_department_name}` : ""),
+            letterhead_address: d.letterhead_address || KWSC_ADDRESS,
         });
         setExistingAttachments(d.attachments || []);
         setLoadedDaak(d); // recipients are rebuilt once the lookup lists are loaded
@@ -472,6 +479,8 @@ export default function EditDaakPage() {
                 to_header: formData.to_header?.trim() || null,
                 organization_name: formData.organization_name?.trim() || "KW&SC",
                 letter_date: formData.letter_date || null,
+                letterhead_office: formData.letterhead_office?.trim() || null,
+                letterhead_address: formData.letterhead_address?.trim() || null,
                 to_recipients: toRecipients,
                 cc_recipients: ccRecipients,
             };
@@ -614,6 +623,25 @@ export default function EditDaakPage() {
                                 value={formData.reference_number}
                                 onChange={(e) => handleInputChange("reference_number", e.target.value)}
                                 placeholder="Office / file reference (optional)"
+                            />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                            <Label htmlFor="letterhead_office">Letterhead – Office line</Label>
+                            <Input
+                                id="letterhead_office"
+                                value={formData.letterhead_office}
+                                onChange={(e) => handleInputChange("letterhead_office", e.target.value)}
+                                placeholder="e.g. Office of Electrical & Mechanical-Water"
+                                maxLength={255}
+                            />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                            <Label htmlFor="letterhead_address">Letterhead – Address</Label>
+                            <Input
+                                id="letterhead_address"
+                                value={formData.letterhead_address}
+                                onChange={(e) => handleInputChange("letterhead_address", e.target.value)}
+                                maxLength={500}
                             />
                         </div>
                     </div>

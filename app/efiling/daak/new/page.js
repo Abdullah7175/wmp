@@ -14,6 +14,7 @@ import { X, Plus, Save, Send, ArrowLeft, Loader2, AlertCircle, User, Building, S
 import { useToast } from "@/hooks/use-toast";
 import TipTapEditor from "@/app/efiling/components/TipTapEditor";
 import SearchableSelect from "@/components/ui/searchable-select";
+import { KWSC_ADDRESS } from "@/app/efiling/components/DaakLetterDocument";
 import {
     Dialog,
     DialogContent,
@@ -55,6 +56,8 @@ export default function CreateDaakPage() {
         to_header: "",
         organization_name: "KW&SC",
         letter_date: new Date().toISOString().slice(0, 10),
+        letterhead_office: "",
+        letterhead_address: KWSC_ADDRESS,
     });
 
     // Form validation errors
@@ -393,6 +396,8 @@ export default function CreateDaakPage() {
                 to_header: formData.to_header?.trim() || null,
                 organization_name: formData.organization_name?.trim() || "KW&SC",
                 letter_date: formData.letter_date || null,
+                letterhead_office: formData.letterhead_office?.trim() || null,
+                letterhead_address: formData.letterhead_address?.trim() || null,
                 to_recipients: toRecipients,
                 cc_recipients: ccRecipients,
             };
@@ -566,6 +571,25 @@ export default function CreateDaakPage() {
                                 placeholder="Office / file reference (optional)"
                             />
                         </div>
+                        <div className="md:col-span-2">
+                        <Label className="text-sm font-medium text-slate-700">Letterhead – Office line</Label>
+                        <Input
+                            value={formData.letterhead_office}
+                            onChange={(e) => setFormData({ ...formData, letterhead_office: e.target.value })}
+                            placeholder="Leave blank to use “Office of <your department>”"
+                            maxLength={255}
+                            className="mt-1.5"
+                        />
+                    </div>
+                    <div className="md:col-span-2">
+                        <Label className="text-sm font-medium text-slate-700">Letterhead – Address</Label>
+                        <Input
+                            value={formData.letterhead_address}
+                            onChange={(e) => setFormData({ ...formData, letterhead_address: e.target.value })}
+                            maxLength={500}
+                            className="mt-1.5"
+                        />
+                    </div>
                     </div>
 
                     {/* Subject and Category */}
