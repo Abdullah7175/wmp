@@ -499,13 +499,14 @@ export default function EditEfilingUser() {
                                 </p>
                             </div>
                             <div>
-                                <Label htmlFor="google_email">Google Email (Optional)</Label>
+                                <Label htmlFor="google_email">Google Email *</Label>
                                 <Input
                                     id="google_email"
                                     type="email"
                                     value={formData.google_email}
                                     onChange={(e) => handleInputChange('google_email', e.target.value)}
                                     placeholder="Enter Google account email for authentication"
+                                    required
                                 />
                                 <p className="text-sm text-gray-500 mt-1">
                                     Used for Google OAuth authentication during e-signature process
@@ -577,11 +578,26 @@ export default function EditEfilingUser() {
                                 </Select>
                             </div>
 
+                            <div>
+                                <Label htmlFor="is_active">Status</Label>
+                                <Select value={formData.is_active.toString()} onValueChange={(value) => handleInputChange('is_active', value === 'true')}>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select status">
+                                            {formData.is_active ? "Active" : "Inactive"}
+                                        </SelectValue>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="true">Active</SelectItem>
+                                        <SelectItem value="false">Inactive</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
                         </div>
 
                         {/* Settings */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div>
+                            {/* <div>
                                 <Label htmlFor="max_concurrent_files">Max Concurrent Files</Label>
                                 <Input
                                     id="max_concurrent_files"
@@ -590,7 +606,7 @@ export default function EditEfilingUser() {
                                     onChange={(e) => handleInputChange('max_concurrent_files', parseInt(e.target.value))}
                                     placeholder="10"
                                 />
-                            </div>
+                            </div> */}
                             <div>
                                 <Label htmlFor="approval_level">Approval Level</Label>
                                 <Select value={formData.approval_level.toString()} onValueChange={(value) => handleInputChange('approval_level', parseInt(value))}>
@@ -611,7 +627,7 @@ export default function EditEfilingUser() {
                         </div>
 
                         {/* Additional Settings */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {/* <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <Label htmlFor="preferred_signature_method">Preferred Signature Method</Label>
                                 <Select value={formData.preferred_signature_method} onValueChange={(value) => handleInputChange('preferred_signature_method', value)}>
@@ -638,10 +654,10 @@ export default function EditEfilingUser() {
                                     placeholder="0.00"
                                 />
                             </div>
-                        </div>
+                        </div> */}
 
                         {/* Capabilities */}
-                        <div className="space-y-4">
+                        {/* <div className="space-y-4">
                             <h3 className="text-lg font-semibold">User Capabilities</h3>
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                                 <div className="flex items-center space-x-2">
@@ -705,7 +721,7 @@ export default function EditEfilingUser() {
                                     <Label htmlFor="is_active">Active User</Label>
                                 </div>
                             </div>
-                        </div>
+                        </div> */}
 
                         {/* Submit Button */}
                         <div className="flex justify-end gap-4 pt-6 border-t">

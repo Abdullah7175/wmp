@@ -49,8 +49,9 @@ module.exports = {
         NEXTAUTH_URL: 'https://wmp.kwsc.gos.pk',
         AUTH_TRUST_HOST: 'true',
         ALLOW_HTTP_LOGIN: 'true',
-        WHATSAPP_API_URL: process.env.WHATSAPP_API_URL || 'http://erp.bizintel.co:8005/api/send-json',
-        WHATSAPP_SECRET_KEY: process.env.WHATSAPP_SECRET_KEY || '',
+        // Active gateway. Token stays in .env. Old host remains the code fallback.
+        WHATSAPP_API_URL: 'http://biz_erp.bizintel.co:3015/send-json.php',
+        WHATSAPP_API_URL_NEW: 'http://biz_erp.bizintel.co:3015/send-json.php',
         APP_BASE_DIR: process.env.APP_BASE_DIR || '/opt/wmp16'
       },
       env_production: {
@@ -61,8 +62,8 @@ module.exports = {
         NEXTAUTH_URL: process.env.NEXTAUTH_URL || 'https://wmp.kwsc.gos.pk',
         AUTH_TRUST_HOST: 'true',
         ALLOW_HTTP_LOGIN: 'true',
-        WHATSAPP_API_URL: process.env.WHATSAPP_API_URL || 'http://erp.bizintel.co:8005/api/send-json',
-        WHATSAPP_SECRET_KEY: process.env.WHATSAPP_SECRET_KEY || '',
+        WHATSAPP_API_URL: 'http://biz_erp.bizintel.co:3015/send-json.php',
+        WHATSAPP_API_URL_NEW: 'http://biz_erp.bizintel.co:3015/send-json.php',
         APP_BASE_DIR: process.env.APP_BASE_DIR || '/opt/wmp16'
       },
       // Separate log files so you can compare fork vs cluster runs

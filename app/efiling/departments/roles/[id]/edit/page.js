@@ -391,7 +391,7 @@ export default function EditEfilingRole() {
                         </div>
 
                         {/* Permissions */}
-                        <div className="space-y-4">
+                        {/* <div className="space-y-4">
                             <h3 className="text-lg font-semibold">Role Permissions</h3>
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                                 <div className="flex items-center space-x-2">
@@ -505,7 +505,7 @@ export default function EditEfilingRole() {
                                     <Label htmlFor="can_close_files">Can Close Files</Label>
                                 </div>
                             </div>
-                        </div>
+                        </div> */}
 
                         {/* Allowed File Types Section */}
                         <div className="space-y-4 pt-4 border-t">
