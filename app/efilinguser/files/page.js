@@ -593,9 +593,11 @@ export default function FilesPage() {
             <Tabs value={activeTab} onValueChange={(value) => { setActiveTab(value); setCurrentPage(1); }}>
                 <TabsList>
                     {!isExternal && <TabsTrigger value="mine">My Files</TabsTrigger>}
-                    <TabsTrigger value="assigned">Marked To Me</TabsTrigger>
+                    {((roleCode || '').toString().toUpperCase() != 'CEO' ) && (
+                        <TabsTrigger value="assigned">Marked To Me</TabsTrigger>
+                    )}
                     {((roleCode || '').toString().toUpperCase() === 'CEO' || (session?.user?.role || '').toString().toUpperCase() === 'CEO') && (
-                        <TabsTrigger value="flagged_by_tso">Files Flagged by TSO</TabsTrigger>
+                        <TabsTrigger value="flagged_by_tso">Marked to Me (Falgged by TSO)</TabsTrigger>
                     )}
                     {!isExternal && <TabsTrigger value="cc">CC Files</TabsTrigger>}
                     {!isExternal && <TabsTrigger value="closed">Files Closed by You</TabsTrigger>}
@@ -846,7 +848,7 @@ function renderFilesTable(
                                     <TableHead>TAT</TableHead>
                                     <TableHead>Created</TableHead>
                                     <TableHead>File Aging</TableHead>
-                                    <TableHead>Actions</TableHead>
+                                    <TableHead>Actions</TableHead> 
                                 </TableRow>
                             </TableHeader> 
                             <TableBody>

@@ -1665,11 +1665,16 @@ export async function POST(request, { params }) {
                 const activeCcIds = ccUsersRes.rows.map((row) => Number(row.id));
                 const ccNameById = new Map(ccUsersRes.rows.map((row) => [Number(row.id), row.user_name || 'User']));
                 const ccPhoneById = new Map(ccUsersRes.rows.map((row) => [Number(row.id), row.contact_number || null]));
-                ccDisplayNames = ccUsersRes.rows.map((row) => {
-                    const name = row.user_name || 'User';
-                    const role = row.role_code || row.role_name || '';
-                    return role ? `${name} (${role})` : name;
-                });
+                ccDisplayNames = ccUsersRes.rows
+                    .filter((row) => {
+                        const roleUpper = String(row.role_code || '').toUpperCase();
+                        return roleUpper !== 'TSO_CEO_SEC';
+                    })
+                    .map((row) => {
+                        const name = row.user_name || 'User';
+                        const role = row.role_code || row.role_name || '';
+                        return role ? `${name} (${role})` : name;
+                    });
 
                 for (const ccUserId of activeCcIds) {
                     try {
