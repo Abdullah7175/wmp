@@ -5,6 +5,9 @@ import { ensureDaakLetterSchema, normalizeDaakRecipients } from '@/lib/efilingDa
 
 export const dynamic = 'force-dynamic';
 
+const cleanLetterhead = (v, max) =>
+    (typeof v === 'string' ? v.trim().slice(0, max) : '') || null;
+
 // Helper function to get efiling user ID
 async function getEfilingUserId(session, client) {
     if (session?.user && [1, 2].includes(parseInt(session.user.role))) {
@@ -365,6 +368,8 @@ export async function POST(request) {
             to_header = null,
             organization_name = 'KW&SC',
             letter_date = null,
+            letterhead_office = null,
+            letterhead_address = null,
         } = body;
 
         const { toRecipients, ccRecipients } = normalizeDaakRecipients(body);
@@ -407,8 +412,8 @@ export async function POST(request) {
             `INSERT INTO efiling_daak 
              (daak_number, subject, content, category_id, priority, created_by, department_id, role_id, 
               is_urgent, is_public, expires_at, status,
-              reference_number, to_header, organization_name, letter_date)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DRAFT', $12, $13, $14, $15)
+              reference_number, to_header, organization_name, letter_date, letterhead_office, letterhead_address)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DRAFT', $12, $13, $14, $15, $16, $17)
              RETURNING *`,
             [
                 daakNumber, subject, content, category_id || null, priority,
@@ -418,6 +423,8 @@ export async function POST(request) {
                 (typeof to_header === 'string' ? to_header.trim() : null) || null,
                 (typeof organization_name === 'string' ? organization_name.trim() : null) || 'KW&SC',
                 letter_date || null,
+                cleanLetterhead(letterhead_office, 255),
+                cleanLetterhead(letterhead_address, 500),
             ]
         );
 
