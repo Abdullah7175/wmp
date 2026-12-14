@@ -1958,8 +1958,7 @@ const handleDeleteComment = async (commentId) => {
                                             <Button
                                                 size="sm"
                                                 onClick={handleSaveTsoComment}
-                                                disabled={isSavingTsoComment || !commentHtmlToPlainText(tsoComment)}
-                                                className="bg-violet-700 hover:bg-violet-800 text-white"
+                                                disabled={isSavingTsoComment || (!commentHtmlToPlainText(tsoComment) && !tsoFlag)}                                                className="bg-violet-700 hover:bg-violet-800 text-white"
                                             >
                                                 {isSavingTsoComment ? "Saving..." : "Save Recommendation for CEO"}
                                             </Button>
