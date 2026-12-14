@@ -531,7 +531,8 @@ export async function GET(request) {
             const totalCountRes = await client.query(totalCountQuery, params);
             const totalCount = parseInt(totalCountRes.rows[0]?.total || '0');
 
-            query += ` ORDER BY f.id, f.created_at DESC`;
+            query = `SELECT * FROM (${query} ORDER BY f.id) AS files_list
+                     ORDER BY files_list.created_at DESC, files_list.id DESC`;
 
             // const listLimit = parseIntegerParam(searchParams.get('limit'), 'limit');
             // if (listLimit) {
