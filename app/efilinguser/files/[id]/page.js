@@ -3034,14 +3034,14 @@ const handleDeleteComment = async (commentId) => {
                 </Dialog>
                 {/* Attachment Upload Dialog */}
                 <Dialog open={showAttachmentUpload} onOpenChange={setShowAttachmentUpload}>
-                    <DialogContent className="max-w-md">
+                    <DialogContent className="max-w-md overflow-hidden">
                         <DialogHeader>
                             <DialogTitle className="flex items-center gap-2">
                                 <Upload className="w-5 h-5" />
                                 Upload Attachments
                             </DialogTitle>
                         </DialogHeader>
-                        <div className="space-y-4">
+                        <div className="space-y-4 min-w-0">
                             <div>
                                 <Label htmlFor="attachmentName">Attachment Name</Label>
                                 <Input
@@ -3064,7 +3064,7 @@ const handleDeleteComment = async (commentId) => {
                                     multiple
                                     accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                                     onChange={handleFileSelect}
-                                    className="mt-1"
+                                    className="mt-1 w-full min-w-0"
                                 />
                                 <p className="text-sm text-gray-500 mt-1">
                                     Allowed types: PDF, DOC, DOCX, JPG, JPEG, PNG (Max 10MB each)
@@ -3076,10 +3076,10 @@ const handleDeleteComment = async (commentId) => {
                                     <Label>Selected Files ({selectedFiles.length})</Label>
                                     <div className="mt-2 space-y-1 max-h-32 overflow-y-auto">
                                         {selectedFiles.map((file, index) => (
-                                            <div key={index} className="text-sm text-gray-600 flex items-center gap-2">
-                                                <Paperclip className="w-4 h-4" />
-                                                <span className="truncate">{file.name}</span>
-                                                <span className="text-xs text-gray-500">
+                                            <div key={index} className="text-sm text-gray-600 flex items-center gap-2 min-w-0">
+                                                <Paperclip className="w-4 h-4 shrink-0" />
+                                                <span className="truncate min-w-0 flex-1" title={file.name}>{file.name}</span>
+                                                <span className="text-xs text-gray-500 shrink-0">
                                                     ({(file.size / 1024).toFixed(1)} KB)
                                                 </span>
                                             </div>
