@@ -49,6 +49,9 @@ export default function FilesPage() {
     const [statusFilter, setStatusFilter] = useState('all');
     const [departments, setdepartments] = useState([]);
 
+    const [tsoCommentFilter, setTsoCommentFilter] = useState('all');
+    const [tsoFlagFilter, setTsoFlagFilter] = useState('all');
+
     const [statuses, setStatuses] = useState([]);
     const [myFiles, setMyFiles] = useState([]);
     const [assignedToMe, setAssignedToMe] = useState([]);
@@ -127,6 +130,95 @@ export default function FilesPage() {
         statusFilter
     ]);
 
+    const [isStateHydrated, setIsStateHydrated] = useState(false);
+
+    // Hydrate tab, filters, and page from URL query params on initial load
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const sp = new URLSearchParams(window.location.search);
+
+        const tabFromUrl = sp.get('tab');
+        if (tabFromUrl) {
+            setActiveTab(tabFromUrl);
+        }
+
+        const searchFromUrl = sp.get('q');
+        if (searchFromUrl !== null) setSearchTerm(searchFromUrl);
+
+        const fileIdFromUrl = sp.get('file_id');
+        if (fileIdFromUrl !== null) setFileIdFilter(fileIdFromUrl);
+
+        const subjectFromUrl = sp.get('subject');
+        if (subjectFromUrl !== null) setSubjectFilter(subjectFromUrl);
+
+        const statusFromUrl = sp.get('status');
+        if (statusFromUrl) setStatusFilter(statusFromUrl);
+
+        const deptFromUrl = sp.get('department');
+        if (deptFromUrl) setDepartmentFilter(deptFromUrl);
+
+        const dateFromUrl = sp.get('date_from');
+        if (dateFromUrl !== null) setDateFrom(dateFromUrl);
+
+        const dateToFromUrl = sp.get('date_to');
+        if (dateToFromUrl !== null) setDateTo(dateToFromUrl);
+
+        const tsoCommentFromUrl = sp.get('tso_comment');
+        if (tsoCommentFromUrl) setTsoCommentFilter(tsoCommentFromUrl);
+
+        const tsoFlagFromUrl = sp.get('tso_flag');
+        if (tsoFlagFromUrl) setTsoFlagFilter(tsoFlagFromUrl);
+
+        const pageFromUrl = parseInt(sp.get('page') || '1', 10);
+        if (!Number.isNaN(pageFromUrl) && pageFromUrl > 0) {
+            setCurrentPage(pageFromUrl);
+        }
+
+        const perPageFromUrl = parseInt(sp.get('per_page') || '10', 10);
+        if (!Number.isNaN(perPageFromUrl) && perPageFromUrl > 0) {
+            setItemsPerPage(perPageFromUrl);
+        }
+
+        setIsStateHydrated(true);
+    }, []);
+
+    // Keep URL query string in sync without pushing extra browser history entries
+    useEffect(() => {
+        if (!isStateHydrated || typeof window === 'undefined') return;
+        const sp = new URLSearchParams();
+
+        if (activeTab) sp.set('tab', activeTab);
+        if (searchTerm) sp.set('q', searchTerm);
+        if (fileIdFilter) sp.set('file_id', fileIdFilter);
+        if (subjectFilter) sp.set('subject', subjectFilter);
+        if (statusFilter !== 'all') sp.set('status', statusFilter);
+        if (departmentFilter !== 'all') sp.set('department', departmentFilter);
+        if (dateFrom) sp.set('date_from', dateFrom);
+        if (dateTo) sp.set('date_to', dateTo);
+        if (tsoCommentFilter !== 'all') sp.set('tso_comment', tsoCommentFilter);
+        if (tsoFlagFilter !== 'all') sp.set('tso_flag', tsoFlagFilter);
+        if (currentPage > 1) sp.set('page', String(currentPage));
+        if (itemsPerPage !== 10) sp.set('per_page', String(itemsPerPage));
+
+        const queryString = sp.toString();
+        const nextUrl = queryString ? `${window.location.pathname}?${queryString}` : window.location.pathname;
+        window.history.replaceState(null, '', nextUrl);
+    }, [
+        isStateHydrated,
+        activeTab,
+        searchTerm,
+        fileIdFilter,
+        subjectFilter,
+        statusFilter,
+        departmentFilter,
+        dateFrom,
+        dateTo,
+        tsoCommentFilter,
+        tsoFlagFilter,
+        currentPage,
+        itemsPerPage
+    ]);
+
     useEffect(() => {
         fetchStatuses();
         fetchDepartments();
@@ -134,8 +226,9 @@ export default function FilesPage() {
     }, []);
 
     useEffect(() => {
+        if (!isStateHydrated) return;
         setCurrentPage(1);
-    }, [searchTerm, statusFilter, fileIdFilter, townFilter, zoneFilter, divisionFilter,departmentFilter, subjectFilter, dateFrom, dateTo, activeTab]);
+    }, [searchTerm, statusFilter, fileIdFilter, townFilter, zoneFilter, divisionFilter, departmentFilter, subjectFilter, dateFrom, dateTo, tsoCommentFilter, tsoFlagFilter, activeTab]);
 
     const fetchFiles = async () => {
         if (!efilingUserId) return;
@@ -260,25 +353,43 @@ export default function FilesPage() {
         }
     };
 
-    const filterRows = (rows) => {
+const filterRows = (rows) => {
         return rows.filter((file) => {
             // General search (file number search)
             const matchesSearch = searchTerm
                 ? (file.file_number || "").toString().toLowerCase().includes(searchTerm.toLowerCase())
                 : true;
 
-            return matchesSearch;
+            const hasTsoComment = Boolean(commentHtmlToPlainText(file.tso_recommendation_comment || '').trim());
+            const matchesTsoComment =
+                tsoCommentFilter === 'all'
+                    ? true
+                    : tsoCommentFilter === 'added'
+                      ? hasTsoComment
+                      : !hasTsoComment;
+
+            const isFlagged = file.tso_flag === true || file.tso_flag === 'true';
+            const matchesTsoFlag =
+                tsoFlagFilter === 'all'
+                    ? true
+                    : tsoFlagFilter === 'flagged'
+                      ? isFlagged
+                      : !isFlagged;
+
+            return matchesSearch && matchesTsoComment && matchesTsoFlag;
         });
     };
 
-    const filteredMyFiles = useMemo(() => filterRows(myFiles), [myFiles, searchTerm]);
-    const filteredAssignedFiles = useMemo(() => filterRows(assignedToMe), [assignedToMe, searchTerm]);
-    const filteredCcFiles = useMemo(() => filterRows(ccFiles), [ccFiles, searchTerm]);
-    const filteredClosedFiles = useMemo(() => filterRows(closedFiles), [closedFiles, searchTerm]);
+    const filteredMyFiles = useMemo(() => filterRows(myFiles), [myFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
+    const filteredAssignedFiles = useMemo(() => filterRows(assignedToMe), [assignedToMe, searchTerm, tsoCommentFilter, tsoFlagFilter]);
+    const filteredCcFiles = useMemo(() => filterRows(ccFiles), [ccFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
+    const filteredClosedFiles = useMemo(() => filterRows(closedFiles), [closedFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
     const filteredFlaggedFiles = useMemo(() => {
-            const baseFiltered = filterRows(flaggedFiles);
-            return baseFiltered.filter(file => file.tso_flag === true || file.tso_flag === 'true');
-    }, [flaggedFiles, searchTerm]);
+        const baseFiltered = filterRows(flaggedFiles);
+        return baseFiltered.filter(file => file.tso_flag === true || file.tso_flag === 'true');
+    }, [flaggedFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
+    
+;
 
         // Triggers OTP Modal
     const handleInitiateCloseFile = (file) => {
@@ -329,8 +440,7 @@ export default function FilesPage() {
 
 
 
-    const filteredDiscardedFiles = useMemo(() => filterRows(discardedFiles), [discardedFiles, searchTerm]);
-
+    const filteredDiscardedFiles = useMemo(() => filterRows(discardedFiles), [discardedFiles, searchTerm, tsoCommentFilter, tsoFlagFilter])
     const handleInitiateDiscardFile = (file) => {
         setFileToDiscard(file);
         setShowDiscardOtpModal(true);
@@ -567,6 +677,32 @@ export default function FilesPage() {
                                 onChange={(event) => setDateTo(event.target.value)}
                             />
                         </div>
+                        <div>
+                            <Label className="mb-1 block text-sm font-medium">TSO Comment</Label>
+                            <Select value={tsoCommentFilter} onValueChange={setTsoCommentFilter}>
+                                <SelectTrigger>
+                                    <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">All</SelectItem>
+                                    <SelectItem value="added">TSO Comment Added</SelectItem>
+                                    <SelectItem value="no_comment">No Comment</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div>
+                            <Label className="mb-1 block text-sm font-medium">TSO Flag Status</Label>
+                            <Select value={tsoFlagFilter} onValueChange={setTsoFlagFilter}>
+                                <SelectTrigger>
+                                    <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">All</SelectItem>
+                                    <SelectItem value="flagged">Flagged</SelectItem>
+                                    <SelectItem value="not_flagged">Not Flagged</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
                     </div>
                     <div className="flex justify-end mt-4">
                         <Button
@@ -579,6 +715,9 @@ export default function FilesPage() {
                                 setZoneFilter('all');
                                 setDivisionFilter('all');
                                 setDepartmentFilter('all');
+                                setTsoCommentFilter('all');
+                                setTsoFlagFilter('all');
+                                
                                 setSubjectFilter('');
                                 setDateFrom('');
                                 setDateTo('');
