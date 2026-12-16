@@ -57,6 +57,7 @@ export default function FilesPage() {
     const [assignedToMe, setAssignedToMe] = useState([]);
     const [ccFiles, setCcFiles] = useState([]);
     const isExternal = isExternalUser(roleCode);
+    const isTSO = (roleCode || '').toString().toUpperCase() === 'TSO_CEO_SEC';
     // External users (ADLFA/CON) should only see "assigned" tab (marked to them)
     const [activeTab, setActiveTab] = useState(isExternal ? 'assigned' : 'mine');
     const [currentPage, setCurrentPage] = useState(1);
@@ -131,68 +132,117 @@ export default function FilesPage() {
     ]);
 
     const [isStateHydrated, setIsStateHydrated] = useState(false);
+    const storageKey = `efiling_files_state_${efilingUserId || 'default'}`;
 
-    // Hydrate tab, filters, and page from URL query params on initial load
+    // Hydrate tab, all filters, and pagination from URL query params or sessionStorage
     useEffect(() => {
         if (typeof window === 'undefined') return;
+
+        let saved = {};
+        try {
+            const raw = window.sessionStorage.getItem(storageKey);
+            if (raw) saved = JSON.parse(raw) || {};
+        } catch (e) {
+            saved = {};
+        }
+
         const sp = new URLSearchParams(window.location.search);
+        const hasUrlParams = Array.from(sp.keys()).length > 0;
 
-        const tabFromUrl = sp.get('tab');
-        if (tabFromUrl) {
-            setActiveTab(tabFromUrl);
+        const nextTab = sp.get('tab') || saved.activeTab;
+        if (nextTab) setActiveTab(nextTab);
+
+        const nextSearch = hasUrlParams ? (sp.get('q') ?? '') : (saved.searchTerm ?? '');
+        setSearchTerm(nextSearch);
+
+        const nextFileId = hasUrlParams ? (sp.get('file_id') ?? '') : (saved.fileIdFilter ?? '');
+        setFileIdFilter(nextFileId);
+        setDebouncedFileId(nextFileId);
+
+        const nextSubject = hasUrlParams ? (sp.get('subject') ?? '') : (saved.subjectFilter ?? '');
+        setSubjectFilter(nextSubject);
+        setDebouncedSubject(nextSubject);
+
+        const nextStatus = sp.get('status') || saved.statusFilter || 'all';
+        setStatusFilter(nextStatus);
+
+        const nextDept = sp.get('department') || saved.departmentFilter || 'all';
+        setDepartmentFilter(nextDept);
+
+        const nextTown = sp.get('town') || saved.townFilter || 'all';
+        setTownFilter(nextTown);
+
+        const nextZone = sp.get('zone') || saved.zoneFilter || 'all';
+        setZoneFilter(nextZone);
+
+        const nextDivision = sp.get('division') || saved.divisionFilter || 'all';
+        setDivisionFilter(nextDivision);
+
+        const nextDateFrom = hasUrlParams ? (sp.get('date_from') ?? '') : (saved.dateFrom ?? '');
+        setDateFrom(nextDateFrom);
+
+        const nextDateTo = hasUrlParams ? (sp.get('date_to') ?? '') : (saved.dateTo ?? '');
+        setDateTo(nextDateTo);
+
+        const nextTsoComment = sp.get('tso_comment') || saved.tsoCommentFilter || 'all';
+        setTsoCommentFilter(nextTsoComment);
+
+        const nextTsoFlag = sp.get('tso_flag') || saved.tsoFlagFilter || 'all';
+        setTsoFlagFilter(nextTsoFlag);
+
+        const rawPage = sp.get('page') || saved.currentPage || 1;
+        const pageFromSource = parseInt(String(rawPage), 10);
+        if (!Number.isNaN(pageFromSource) && pageFromSource > 0) {
+            setCurrentPage(pageFromSource);
         }
 
-        const searchFromUrl = sp.get('q');
-        if (searchFromUrl !== null) setSearchTerm(searchFromUrl);
-
-        const fileIdFromUrl = sp.get('file_id');
-        if (fileIdFromUrl !== null) setFileIdFilter(fileIdFromUrl);
-
-        const subjectFromUrl = sp.get('subject');
-        if (subjectFromUrl !== null) setSubjectFilter(subjectFromUrl);
-
-        const statusFromUrl = sp.get('status');
-        if (statusFromUrl) setStatusFilter(statusFromUrl);
-
-        const deptFromUrl = sp.get('department');
-        if (deptFromUrl) setDepartmentFilter(deptFromUrl);
-
-        const dateFromUrl = sp.get('date_from');
-        if (dateFromUrl !== null) setDateFrom(dateFromUrl);
-
-        const dateToFromUrl = sp.get('date_to');
-        if (dateToFromUrl !== null) setDateTo(dateToFromUrl);
-
-        const tsoCommentFromUrl = sp.get('tso_comment');
-        if (tsoCommentFromUrl) setTsoCommentFilter(tsoCommentFromUrl);
-
-        const tsoFlagFromUrl = sp.get('tso_flag');
-        if (tsoFlagFromUrl) setTsoFlagFilter(tsoFlagFromUrl);
-
-        const pageFromUrl = parseInt(sp.get('page') || '1', 10);
-        if (!Number.isNaN(pageFromUrl) && pageFromUrl > 0) {
-            setCurrentPage(pageFromUrl);
-        }
-
-        const perPageFromUrl = parseInt(sp.get('per_page') || '10', 10);
-        if (!Number.isNaN(perPageFromUrl) && perPageFromUrl > 0) {
-            setItemsPerPage(perPageFromUrl);
+        const rawPerPage = sp.get('per_page') || saved.itemsPerPage || 10;
+        const perPageFromSource = parseInt(String(rawPerPage), 10);
+        if (!Number.isNaN(perPageFromSource) && perPageFromSource > 0) {
+            setItemsPerPage(perPageFromSource);
         }
 
         setIsStateHydrated(true);
-    }, []);
+    }, [storageKey]);
 
-    // Keep URL query string in sync without pushing extra browser history entries
+    // Persist tab, all filters, and pagination to both URL query string and sessionStorage
     useEffect(() => {
         if (!isStateHydrated || typeof window === 'undefined') return;
-        const sp = new URLSearchParams();
 
+        const stateSnapshot = {
+            activeTab,
+            searchTerm,
+            fileIdFilter,
+            subjectFilter,
+            statusFilter,
+            departmentFilter,
+            townFilter,
+            zoneFilter,
+            divisionFilter,
+            dateFrom,
+            dateTo,
+            tsoCommentFilter,
+            tsoFlagFilter,
+            currentPage,
+            itemsPerPage
+        };
+
+        try {
+            window.sessionStorage.setItem(storageKey, JSON.stringify(stateSnapshot));
+        } catch (e) {
+            // Ignore storage quota/privacy errors
+        }
+
+        const sp = new URLSearchParams();
         if (activeTab) sp.set('tab', activeTab);
         if (searchTerm) sp.set('q', searchTerm);
         if (fileIdFilter) sp.set('file_id', fileIdFilter);
         if (subjectFilter) sp.set('subject', subjectFilter);
         if (statusFilter !== 'all') sp.set('status', statusFilter);
         if (departmentFilter !== 'all') sp.set('department', departmentFilter);
+        if (townFilter !== 'all') sp.set('town', townFilter);
+        if (zoneFilter !== 'all') sp.set('zone', zoneFilter);
+        if (divisionFilter !== 'all') sp.set('division', divisionFilter);
         if (dateFrom) sp.set('date_from', dateFrom);
         if (dateTo) sp.set('date_to', dateTo);
         if (tsoCommentFilter !== 'all') sp.set('tso_comment', tsoCommentFilter);
@@ -202,15 +252,19 @@ export default function FilesPage() {
 
         const queryString = sp.toString();
         const nextUrl = queryString ? `${window.location.pathname}?${queryString}` : window.location.pathname;
-        window.history.replaceState(null, '', nextUrl);
+        window.history.replaceState(window.history.state, '', nextUrl);
     }, [
         isStateHydrated,
+        storageKey,
         activeTab,
         searchTerm,
         fileIdFilter,
         subjectFilter,
         statusFilter,
         departmentFilter,
+        townFilter,
+        zoneFilter,
+        divisionFilter,
         dateFrom,
         dateTo,
         tsoCommentFilter,
@@ -218,17 +272,40 @@ export default function FilesPage() {
         currentPage,
         itemsPerPage
     ]);
-
     useEffect(() => {
         fetchStatuses();
         fetchDepartments();
         fetchFilterOptions();
     }, []);
 
+const filterResetKey = JSON.stringify({
+        activeTab,
+        searchTerm,
+        fileIdFilter,
+        subjectFilter,
+        statusFilter,
+        departmentFilter,
+        townFilter,
+        zoneFilter,
+        divisionFilter,
+        dateFrom,
+        dateTo,
+        tsoCommentFilter,
+        tsoFlagFilter
+    });
+    const lastFilterResetKeyRef = useMemo(() => ({ current: null }), []);
+
     useEffect(() => {
         if (!isStateHydrated) return;
-        setCurrentPage(1);
-    }, [searchTerm, statusFilter, fileIdFilter, townFilter, zoneFilter, divisionFilter, departmentFilter, subjectFilter, dateFrom, dateTo, tsoCommentFilter, tsoFlagFilter, activeTab]);
+        if (lastFilterResetKeyRef.current === null) {
+            lastFilterResetKeyRef.current = filterResetKey;
+            return;
+        }
+        if (lastFilterResetKeyRef.current !== filterResetKey) {
+            lastFilterResetKeyRef.current = filterResetKey;
+            setCurrentPage(1);
+        }
+    }, [isStateHydrated, filterResetKey, lastFilterResetKeyRef]);
 
     const fetchFiles = async () => {
         if (!efilingUserId) return;
@@ -677,32 +754,37 @@ const filterRows = (rows) => {
                                 onChange={(event) => setDateTo(event.target.value)}
                             />
                         </div>
-                        <div>
-                            <Label className="mb-1 block text-sm font-medium">TSO Comment</Label>
-                            <Select value={tsoCommentFilter} onValueChange={setTsoCommentFilter}>
-                                <SelectTrigger>
-                                    <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All</SelectItem>
-                                    <SelectItem value="added">TSO Comment Added</SelectItem>
-                                    <SelectItem value="no_comment">No Comment</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div>
-                            <Label className="mb-1 block text-sm font-medium">TSO Flag Status</Label>
-                            <Select value={tsoFlagFilter} onValueChange={setTsoFlagFilter}>
-                                <SelectTrigger>
-                                    <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All</SelectItem>
-                                    <SelectItem value="flagged">Flagged</SelectItem>
-                                    <SelectItem value="not_flagged">Not Flagged</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
+                        {isTSO && (
+                            <>
+                                <div>
+                                    <Label className="mb-1 block text-sm font-medium">TSO Comment</Label>
+                                    <Select value={tsoCommentFilter} onValueChange={setTsoCommentFilter}>
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="All" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">All</SelectItem>
+                                            <SelectItem value="added">TSO Comment Added</SelectItem>
+                                            <SelectItem value="no_comment">No Comment</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div>
+                                    <Label className="mb-1 block text-sm font-medium">TSO Flag Status</Label>
+                                    <Select value={tsoFlagFilter} onValueChange={setTsoFlagFilter}>
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="All" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">All</SelectItem>
+                                            <SelectItem value="flagged">Flagged</SelectItem>
+                                            <SelectItem value="not_flagged">Not Flagged</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </>
+                        )}
+                       
                     </div>
                     <div className="flex justify-end mt-4">
                         <Button
@@ -717,10 +799,16 @@ const filterRows = (rows) => {
                                 setDepartmentFilter('all');
                                 setTsoCommentFilter('all');
                                 setTsoFlagFilter('all');
-                                
+
                                 setSubjectFilter('');
                                 setDateFrom('');
                                 setDateTo('');
+                                setCurrentPage(1);
+                                if (typeof window !== 'undefined') {
+                                    try {
+                                        window.sessionStorage.removeItem(storageKey);
+                                    } catch (e) {}
+                                }
                             }}
                         >
                             Reset Filters
