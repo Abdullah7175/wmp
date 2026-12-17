@@ -146,7 +146,7 @@ export default function FileDetail() {
 
     useEffect(() => {
             if (file?.tso_recommendation_comment) {
-                setTsoComment(file.tso_recommendation_comment);
+                setTsoComment(file.tso_recommendation_comment || "");
             }
             if (file?.tso_flag !== undefined) {
             setTsoFlag(file.tso_flag || false); 
@@ -1955,13 +1955,25 @@ const handleDeleteComment = async (commentId) => {
                                                 </label>
                                             </div>
                                             {/* ------------------------------------------- */}
-                                            <Button
-                                                size="sm"
-                                                onClick={handleSaveTsoComment}
-                                                disabled={isSavingTsoComment || (!commentHtmlToPlainText(tsoComment) && !tsoFlag)}                                                className="bg-violet-700 hover:bg-violet-800 text-white"
-                                            >
-                                                {isSavingTsoComment ? "Saving..." : "Save Recommendation for CEO"}
-                                            </Button>
+                                            {(() => {
+                                                    const hasCommentOrFlag = Boolean(commentHtmlToPlainText(tsoComment)) || Boolean(tsoFlag);
+                                                    const savedCommentPlain = commentHtmlToPlainText(file?.tso_recommendation_comment || '');
+                                                    const currentCommentPlain = commentHtmlToPlainText(tsoComment || '');
+                                                    const hasChanges =
+                                                        currentCommentPlain !== savedCommentPlain ||
+                                                        Boolean(tsoFlag) !== Boolean(file?.tso_flag);
+
+                                                    return (
+                                                        <Button
+                                                            size="sm"
+                                                            onClick={handleSaveTsoComment}
+                                                            disabled={isSavingTsoComment || (!hasCommentOrFlag && !hasChanges)}
+                                                            className="bg-violet-700 hover:bg-violet-800 text-white"
+                                                        >
+                                                            {isSavingTsoComment ? "Saving..." : "Save Recommendation for CEO"}
+                                                        </Button>
+                                                    );
+                                                })()}
                                         </div>
                                     );
                                 })()}
