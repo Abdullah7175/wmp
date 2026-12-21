@@ -463,7 +463,7 @@ const filterRows = (rows) => {
     const filteredClosedFiles = useMemo(() => filterRows(closedFiles), [closedFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
     const filteredFlaggedFiles = useMemo(() => {
         const baseFiltered = filterRows(flaggedFiles);
-        return baseFiltered.filter(file => file.tso_flag === true || file.tso_flag === 'true');
+        return baseFiltered.filter(file => file.tso_flag === true || file.tso_flag === 'true' || file.tso_recommendation_comment );
     }, [flaggedFiles, searchTerm, tsoCommentFilter, tsoFlagFilter]);
     
 ;
