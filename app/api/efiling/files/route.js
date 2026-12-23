@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { connectToDatabase } from '@/lib/db';
 import { eFileActionLogger, EFILING_ACTION_TYPES, EFILING_ENTITY_TYPES } from '@/lib/efilingActionLogger';
 import { auth } from '@/auth';
-import { getFiscalYear } from '@/lib/utils';
+import { getFiscalYear } from '@/lib/utils'; 
 
 export const dynamic = 'force-dynamic';
 
@@ -309,7 +309,14 @@ export async function GET(request) {
                        f.status_id,
                        f.priority,
                        f.confidentiality_level,
-                       f.work_request_id,
+                        COALESCE(
+                            (
+                                SELECT json_agg(ewr.work_request_id ORDER BY ewr.seq_order ASC, ewr.id ASC)
+                                FROM public.efiling_file_work_requests ewr
+                                WHERE ewr.file_id = f.id
+                            ),
+                            '[]'::json
+                        ) AS work_request_ids,
                        f.created_by,
                        f.assigned_to,
                        f.created_at,
@@ -784,10 +791,10 @@ export async function POST(request) {
         const query = `
             INSERT INTO efiling_files (
                 file_number, subject, category_id, department_id, status_id,
-                priority, confidentiality_level, work_request_id, created_by, assigned_to, remarks, 
+                priority, confidentiality_level,  created_by, assigned_to, remarks, 
                 file_type_id, district_id, town_id, division_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             RETURNING *
         `;
         
@@ -795,7 +802,7 @@ export async function POST(request) {
         
         console.log('Inserting file with values:', {
             fileNumber, subject, category_id: categoryToUse, department_id: deptToUse, statusId,
-            priority: 'high', confidentiality_level: 'normal', work_request_id: work_request_id || null,
+            priority: 'high', confidentiality_level: 'normal', 
             created_by: createdBy, assigned_to: assigned_to || null, remarks, file_type_id
         });
         
@@ -857,7 +864,7 @@ export async function POST(request) {
         
         const result = await client.query(query, [
             fileNumber, subject, categoryToUse, deptToUse, statusId,
-            'high', 'normal', work_request_id || null, createdBy, assigned_to || null, remarks, 
+            'high', 'normal',  createdBy, assigned_to || null, remarks, 
             file_type_id || null, fileDistrictId, fileTownId, fileDivisionId
         ]);
         const newFileId = result.rows[0].id;
@@ -884,7 +891,22 @@ export async function POST(request) {
             ]);
         console.log('File created successfully:', result.rows[0]);
         
-
+        if (work_request_id) {
+            const wrId = parseInt(work_request_id, 10);
+            if (!Number.isInteger(wrId) || wrId <= 0) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({ error: 'Invalid work_request_id' }, { status: 400 });
+            }
+            const wrCheck = await client.query('SELECT id FROM public.work_requests WHERE id = $1', [wrId]);
+            if (wrCheck.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({ error: `Work request #${wrId} does not exist` }, { status: 400 });
+            }
+            await client.query(`
+                INSERT INTO public.efiling_file_work_requests (file_id, work_request_id, seq_order, added_by)
+                VALUES ($1, $2, 1, $3)
+            `, [newFileId, wrId, createdBy]);
+        }
         // Create notification if file is assigned to someone
         if (assigned_to && assigned_to !== createdBy) {
             try {

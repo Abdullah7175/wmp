@@ -45,14 +45,20 @@ export async function GET(request) {
             scopeKeys: ['scope', 'efiling', 'efilingScoped'],
             preferRoleLocations: true,
         });
-        if (scopeInfo.apply && scopeInfo.error) {
+
+        const isAdmin =
+            [1, 2].includes(parseInt(session?.user?.role, 10)) &&
+            (session?.user?.userType || 'user') === 'user';
+        const applyScopeFilter = scopeInfo.apply && !scopeInfo.isGlobal && !isAdmin;
+
+        if (applyScopeFilter && scopeInfo.error) {
             // If user doesn't have e-filing profile, return error
             return NextResponse.json({ error: scopeInfo.error.message }, { status: scopeInfo.error.status });
         }
-        
+
         // Get user ID for potential fallback filtering
         let efilingUserId = null;
-        if (scopeInfo.apply && session?.user?.id) {
+        if (applyScopeFilter && session?.user?.id) {
             const efUserRes = await client.query(
                 'SELECT id FROM efiling_users WHERE user_id = $1 AND is_active = true',
                 [session.user.id]
@@ -147,7 +153,7 @@ export async function GET(request) {
                 }
             }
 
-            if (scopeInfo.apply && !scopeInfo.isGlobal) {
+            if (applyScopeFilter && !scopeInfo.isGlobal) {
                 const allowed = recordMatchesGeography(request, scopeInfo.geography, {
                     getDistrict: (row) => row.town_district_id,
                 });
@@ -309,7 +315,7 @@ export async function GET(request) {
                 dataParamIdx++;
             }
 
-            if (scopeInfo.apply && !scopeInfo.isGlobal) {
+            if (applyScopeFilter && !scopeInfo.isGlobal) {
                 const beforeLength = whereClauses.length;
                 const geoAliases = {
                     zone: 'wr.zone_id',

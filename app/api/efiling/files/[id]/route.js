@@ -67,7 +67,7 @@ export async function GET(request, { params }) {
                         AND column_name = 'sla_pause_count'
                     );
                 `)
-            ]);
+            ]); 
             hasSlaDeadline = slaDeadlineCheck.rows[0]?.exists || false;
             hasSlaPaused = slaPausedCheck.rows[0]?.exists || false;
             hasSlaAccumulatedHours = slaAccumulatedHoursCheck.rows[0]?.exists || false;
@@ -110,7 +110,6 @@ export async function GET(request, { params }) {
                 ar.name AS current_stage_name,
                 ar.code AS current_stage_code,
                 ar.name AS current_stage,
-                f.work_request_id,
                 COALESCE(creator_users.name, 'Unknown') AS creator_user_name,
                 creator_users.name AS created_by_name,
                 creator_efiling.designation AS created_by_designation,
@@ -119,8 +118,31 @@ export async function GET(request, { params }) {
                     THEN creator_users.name || ' (' || creator_efiling.designation || ')'
                     ELSE creator_users.name
                 END AS created_by_name_with_designation,
+                COALESCE(
+                    (
+                        SELECT json_agg(
+                            json_build_object(
+                                'id', ewr.id,
+                                'work_request_id', ewr.work_request_id,
+                                'seq_order', ewr.seq_order,
+                                'created_at', ewr.created_at
+                            ) ORDER BY ewr.seq_order ASC, ewr.id ASC
+                        )
+                        FROM public.efiling_file_work_requests ewr
+                        WHERE ewr.file_id = f.id
+                    ),
+                    '[]'::json
+                ) AS work_requests,
+                COALESCE(
+                    (
+                        SELECT json_agg(ewr.work_request_id ORDER BY ewr.seq_order ASC, ewr.id ASC)
+                        FROM public.efiling_file_work_requests ewr
+                        WHERE ewr.file_id = f.id
+                    ),
+                    '[]'::json
+                ) AS work_request_ids,
                 CASE 
-                    WHEN f.work_request_id IS NOT NULL THEN 'Yes'
+                    WHEN EXISTS (SELECT 1 FROM public.efiling_file_work_requests ewr WHERE ewr.file_id = f.id) THEN 'Yes'
                     ELSE 'No'
                 END AS has_video_request,
                 ${hasSlaDeadline ? `f.sla_deadline,` : `NULL as sla_deadline,`}
@@ -321,10 +343,7 @@ export async function PUT(request, { params }) {
             updateValues.push(body.remarks);
         }
         
-        if (body.work_request_id !== undefined) {
-            updateFields.push(`work_request_id = $${paramCount++}`);
-            updateValues.push(body.work_request_id || null);
-        }
+       
         
         let mainFileResult;
         if (updateFields.length > 0) {
@@ -373,9 +392,204 @@ export async function PUT(request, { params }) {
             `, [...costValues, id]);
         }
 
+        if (body.append_work_request_id !== undefined && body.append_work_request_id !== null) {
+            const newReqId = parseInt(body.append_work_request_id, 10);
+            if (!Number.isInteger(newReqId) || newReqId <= 0) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({ error: 'Invalid work request ID' }, { status: 400 });
+            }
+
+            // Verify work request exists
+            const wrCheck = await client.query('SELECT id FROM public.work_requests WHERE id = $1', [newReqId]);
+            if (wrCheck.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({ error: `Work request #${newReqId} does not exist` }, { status: 400 });
+            }
+
+            // Reject duplicate on same file
+            const dupCheck = await client.query(
+                'SELECT 1 FROM public.efiling_file_work_requests WHERE file_id = $1 AND work_request_id = $2',
+                [fileId, newReqId]
+            );
+            if (dupCheck.rows.length > 0) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({ error: `Work request #${newReqId} is already linked to this file` }, { status: 400 });
+            }
+
+            // Resolve current efiling_users.id for added_by
+            const efUserRes = await client.query(
+                'SELECT id FROM public.efiling_users WHERE user_id = $1 AND is_active = true',
+                [userId]
+            );
+            const addedBy = efUserRes.rows[0]?.id || null;
+
+            // Auto-compute next seq_order
+            await client.query(`
+                INSERT INTO public.efiling_file_work_requests (file_id, work_request_id, seq_order, added_by)
+                SELECT $1, $2, COALESCE(MAX(seq_order), 0) + 1, $3
+                FROM public.efiling_file_work_requests
+                WHERE file_id = $1
+            `, [fileId, newReqId, addedBy]);
+        }
+
+
+        if (body.replace_work_requests !== undefined) {
+            if (!isAdmin) {
+                await client.query('ROLLBACK');
+                return NextResponse.json(
+                    { error: 'Forbidden - Only admins can edit existing video archiving request IDs' },
+                    { status: 403 }
+                );
+            }
+
+            if (!Array.isArray(body.replace_work_requests)) {
+                await client.query('ROLLBACK');
+                return NextResponse.json(
+                    { error: 'replace_work_requests must be an array' },
+                    { status: 400 }
+                );
+            }
+
+            const existingRowsRes = await client.query(
+                `SELECT id, work_request_id, seq_order
+                 FROM public.efiling_file_work_requests
+                 WHERE file_id = $1
+                 ORDER BY seq_order ASC, id ASC`,
+                [fileId]
+            );
+            const existingRows = existingRowsRes.rows;
+            const existingById = new Map(existingRows.map((r) => [Number(r.id), r]));
+
+            const normalizedIds = [];
+            const updatesToApply = [];
+
+            for (let i = 0; i < body.replace_work_requests.length; i++) {
+                const item = body.replace_work_requests[i] || {};
+                const rowId = item.id !== undefined && item.id !== null ? Number(item.id) : null;
+                const targetRow = rowId ? existingById.get(rowId) : existingRows[i];
+
+                if (!targetRow) {
+                    await client.query('ROLLBACK');
+                    return NextResponse.json(
+                        { error: `Invalid junction row reference at index ${i}` },
+                        { status: 400 }
+                    );
+                }
+
+                const rawWrId = item.work_request_id;
+                if (rawWrId === null || rawWrId === undefined || rawWrId === '' || rawWrId === 'none') {
+                    updatesToApply.push({ id: targetRow.id, work_request_id: null });
+                    continue;
+                }
+
+                const parsedWrId = parseInt(rawWrId, 10);
+                if (!Number.isInteger(parsedWrId) || parsedWrId <= 0) {
+                    await client.query('ROLLBACK');
+                    return NextResponse.json(
+                        { error: `Invalid work request ID: ${rawWrId}` },
+                        { status: 400 }
+                    );
+                }
+
+                const wrCheck = await client.query(
+                    'SELECT id FROM public.work_requests WHERE id = $1',
+                    [parsedWrId]
+                );
+                if (wrCheck.rows.length === 0) {
+                    await client.query('ROLLBACK');
+                    return NextResponse.json(
+                        { error: `Work request #${parsedWrId} does not exist` },
+                        { status: 400 }
+                    );
+                }
+
+                if (normalizedIds.includes(parsedWrId)) {
+                    await client.query('ROLLBACK');
+                    return NextResponse.json(
+                        { error: `Duplicate work request #${parsedWrId} is not allowed on the same file` },
+                        { status: 400 }
+                    );
+                }
+
+                normalizedIds.push(parsedWrId);
+                updatesToApply.push({ id: targetRow.id, work_request_id: parsedWrId });
+            }
+
+            for (const upd of updatesToApply) {
+                if (upd.work_request_id === null) {
+                    await client.query(
+                        'DELETE FROM public.efiling_file_work_requests WHERE id = $1 AND file_id = $2',
+                        [upd.id, fileId]
+                    );
+                } else {
+                    await client.query(
+                        `UPDATE public.efiling_file_work_requests
+                         SET work_request_id = $1
+                         WHERE id = $2 AND file_id = $3`,
+                        [upd.work_request_id, upd.id, fileId]
+                    );
+                }
+            }
+        }
+
+
         await client.query('COMMIT');
         
-        return NextResponse.json(mainFileResult?.rows[0] || { success: true });
+        const updatedRes = await client.query(`
+            SELECT 
+                f.*,
+                d.name AS department_name,
+                c.name AS category_name,
+                t.name AS file_type_name,
+                t.code AS file_type_code,
+                t.is_work_related AS is_work_related,
+                s.name AS status_name,
+                s.code AS status_code,
+                s.color AS status_color,
+                fc.budget_head_no,
+                fc.proposed_estimated_cost,
+                fc.contractor_premium,
+                fc.sanctioned_amount,
+                fc.revised_estimate_amount,
+                COALESCE(
+                    (
+                        SELECT json_agg(
+                            json_build_object(
+                                'id', ewr.id,
+                                'work_request_id', ewr.work_request_id,
+                                'seq_order', ewr.seq_order,
+                                'created_at', ewr.created_at
+                            ) ORDER BY ewr.seq_order ASC, ewr.id ASC
+                        )
+                        FROM public.efiling_file_work_requests ewr
+                        WHERE ewr.file_id = f.id
+                    ),
+                    '[]'::json
+                ) AS work_requests,
+                COALESCE(
+                    (
+                        SELECT json_agg(ewr.work_request_id ORDER BY ewr.seq_order ASC, ewr.id ASC)
+                        FROM public.efiling_file_work_requests ewr
+                        WHERE ewr.file_id = f.id
+                    ),
+                    '[]'::json
+                ) AS work_request_ids,
+                CASE 
+                    WHEN EXISTS (SELECT 1 FROM public.efiling_file_work_requests ewr WHERE ewr.file_id = f.id) THEN 'Yes'
+                    ELSE 'No'
+                END AS has_video_request
+            FROM efiling_files f
+            LEFT JOIN efiling_files_costing fc ON f.id = fc.file_id
+            LEFT JOIN efiling_departments d ON f.department_id = d.id
+            LEFT JOIN efiling_file_categories c ON f.category_id = c.id
+            LEFT JOIN efiling_file_types t ON f.file_type_id = t.id
+            LEFT JOIN efiling_file_status s ON f.status_id = s.id
+            WHERE f.id = $1
+        `, [fileId]);
+
+        return NextResponse.json(updatedRes.rows[0] || mainFileResult?.rows[0] || { success: true });
+
+
     } catch (error) {
         if (client) await client.query('ROLLBACK');
         console.error('Database error:', error);

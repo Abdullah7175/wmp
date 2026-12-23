@@ -94,6 +94,12 @@ export default function FileDetail() {
     const [editingCommentId, setEditingCommentId] = useState(null);
     const [editCommentText, setEditCommentText] = useState("");
     const [updatingComment, setUpdatingComment] = useState(false);
+
+    const workRequestEntries = Array.isArray(file?.work_requests) ? file.work_requests : [];
+    const workRequestIds = Array.isArray(file?.work_request_ids)
+        ? file.work_request_ids
+        : workRequestEntries.map((r) => r.work_request_id);
+
     const checkFileClosed = () => {
         if (file?.status_id === 7 || file?.status_name?.toLowerCase() === 'closed' || file?.status_id === 9 || file?.status_name?.toLowerCase() === 'discarded') {
             toast({
@@ -138,11 +144,14 @@ export default function FileDetail() {
     }, [session?.user?.id, params.id, efilingUserId]);
 
     useEffect(() => {
-        if (file?.work_request_id) {
+        if (workRequestIds.length > 0) {
             fetchBeforeContent();
             fetchWorkCertificates();
+        } else {
+            setBeforeContent([]);
+            setWorkCertificates([]);
         }
-    }, [file?.work_request_id]);
+    }, [JSON.stringify(workRequestIds)]);
 
     useEffect(() => {
             if (file?.tso_recommendation_comment) {
@@ -413,7 +422,7 @@ export default function FileDetail() {
 
     const handleOpenEditFileInfo = () => {
         if (checkFileClosed()) return;
-        setSelectedWorkRequestId(file?.work_request_id?.toString() || 'none');
+        setSelectedWorkRequestId(workRequestIds[0]?.toString() || 'none');
         setBudgetHeadNo(file.budget_head_no || "");
         setProposedCost(file.proposed_estimated_cost || "");
         setContractorPremium(file.contractor_premium || "");
@@ -426,66 +435,59 @@ export default function FileDetail() {
 
     const handleOpenEditWorkRequest = () => {
         if (checkFileClosed()) return;
-        setSelectedWorkRequestId(file?.work_request_id?.toString() || 'none');
+        setSelectedWorkRequestId('none');
         fetchWorkRequests();
         setShowEditWorkRequestModal(true);
     };
 
+
     const handleSaveWorkRequest = async () => {
-        if (checkFileClosed()) return;
-        if (!file) return;
+    if (checkFileClosed()) return;
+    if (!file) return;
 
-        const newWorkRequestId = selectedWorkRequestId === 'none' ? null : parseInt(selectedWorkRequestId);
-        const currentWorkRequestId = file.work_request_id ? parseInt(file.work_request_id) : null;
+    if (!selectedWorkRequestId || selectedWorkRequestId === 'none') {
+        setShowEditWorkRequestModal(false);
+        return;
+    }
 
-        // Prevent unnecessary API call if nothing changed
-        if (newWorkRequestId === currentWorkRequestId) {
+    const nextId = parseInt(selectedWorkRequestId, 10);
+    if (workRequestIds.includes(nextId)) {
+        toast({
+            title: "Already Added",
+            description: `Request #${nextId} is already locked on this file.`,
+            variant: "destructive"
+        });
+        return;
+    }
+
+    setSavingWorkRequest(true);
+    try {
+        const res = await fetch(`/api/efiling/files/${file.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ append_work_request_id: nextId })
+        });
+
+        if (res.ok) {
+            const updatedFile = await res.json();
+            setFile(updatedFile);
+            setSelectedWorkRequestId('none');
             setShowEditWorkRequestModal(false);
-            return;
-        }
-
-        setSavingWorkRequest(true);
-        try {
-            const res = await fetch(`/api/efiling/files/${file.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    work_request_id: newWorkRequestId
-                })
+            toast({
+                title: "Success",
+                description: `Video archiving ID #${nextId} added and locked.`
             });
-
-            if (res.ok) {
-                const updatedFile = await res.json();
-                setFile(updatedFile);
-                setShowEditWorkRequestModal(false);
-                toast({
-                    title: "Success",
-                    description: "Video archiving request ID updated successfully"
-                });
-
-                if (updatedFile.work_request_id) {
-                    fetchBeforeContent();
-                } else {
-                    setBeforeContent([]); // Clear before content if unlinked
-                }
-            } else {
-                const error = await res.json();
-                toast({
-                    title: "Error",
-                    description: error.error || "Failed to update video archiving request ID",
-                    variant: "destructive"
-                });
-            }
-        } catch (error) {
-            console.error('Error updating video archiving request ID:', error);
+        } else {
+            const error = await res.json();
             toast({
                 title: "Error",
-                description: "Failed to update video archiving request ID",
+                description: error.error || "Failed to add video archiving request ID",
                 variant: "destructive"
             });
-        } finally {
-            setSavingWorkRequest(false);
         }
+    } finally {
+        setSavingWorkRequest(false);
+    }
     };
     const handleSaveFileInfo = async () => {
         if (checkFileClosed()) return;
@@ -828,26 +830,35 @@ const handleDeleteAttachment = async (attachmentId, e) => {
 
     const fetchBeforeContent = async () => {
         try {
-            const res = await fetch(`/api/before-content?workRequestId=${file.work_request_id}`);
-            if (res.ok) {
-                const data = await res.json();
-                setBeforeContent(Array.isArray(data) ? data : []);
-            }
+            const results = await Promise.all(
+                workRequestIds.map(async (wrId) => {
+                    const res = await fetch(`/api/before-content?workRequestId=${wrId}`);
+                    if (!res.ok) return [];
+                    const data = await res.json();
+                    const list = Array.isArray(data) ? data : (data.data || []);
+                    return list.map((item) => ({ ...item, work_request_id: item.work_request_id ?? wrId }));
+                })
+            );
+            setBeforeContent(results.flat());
         } catch (e) {
             console.error('Before content load error', e);
         }
-    }; 
+    };
 
     const fetchWorkCertificates = async () => {
         try {
-            const res = await fetch(`/api/images/work-request?work_request_id=${file.work_request_id}`);
-            if (res.ok) {
-                const data = await res.json();
-                const imagesArray = Array.isArray(data) ? data : (data.data || []);
-                // Frontend check: filter only items where is_certificate is true
-                const certs = imagesArray.filter(item => item.is_certificate === true);
-                setWorkCertificates(certs);
-            }
+            const results = await Promise.all(
+                workRequestIds.map(async (wrId) => {
+                    const res = await fetch(`/api/images/work-request?work_request_id=${wrId}`);
+                    if (!res.ok) return [];
+                    const data = await res.json();
+                    const imagesArray = Array.isArray(data) ? data : (data.data || []);
+                    return imagesArray
+                        .filter((item) => item.is_certificate === true)
+                        .map((item) => ({ ...item, work_request_id: item.work_request_id ?? wrId }));
+                })
+            );
+            setWorkCertificates(results.flat());
         } catch (e) {
             console.error('Work certificates load error', e);
         }
@@ -934,7 +945,7 @@ const handleSaveEditComment = async (commentId) => {
 };
 
 // Handle deleting comment (DELETE)
-const handleDeleteComment = async (commentId) => {
+const handleDeleteComment = async (commentId) => { 
     if (!confirm("Are you sure you want to delete this comment?")) return;
 
     try {
@@ -1168,12 +1179,23 @@ const handleDeleteComment = async (commentId) => {
 
     const openMarkModal = () => {
         if (checkFileClosed()) return;
-        
-        // Strictly check database-backed work request ID or file type flag
-        const isWorkRelated = Boolean(file?.work_request_id || file?.is_work_related);
 
-        // Check for DIR_CIA role restriction on work-related files
-        if (userRoleCode === 'DIR_CIA' && isWorkRelated && workCertificates.length === 0) {
+        const isWorkRelated = Boolean(workRequestIds.length > 0 || file?.is_work_related);
+
+        // DIR_CIA: every linked work_request_id must have at least 1 completion certificate
+        if (userRoleCode === 'DIR_CIA' && workRequestIds.length > 0) {
+            const missingCertIds = workRequestIds.filter(
+                (wrId) => !workCertificates.some((cert) => String(cert.work_request_id) === String(wrId))
+            );
+            if (missingCertIds.length > 0) {
+                toast({
+                    title: "Action Not Allowed",
+                    description: `CIA cannot mark file forward without completion certificate for request ID(s): ${missingCertIds.join(', ')}.`,
+                    variant: "destructive",
+                });
+                return;
+            }
+        } else if (userRoleCode === 'DIR_CIA' && isWorkRelated && workCertificates.length === 0) {
             toast({
                 title: "Action Not Allowed",
                 description: "CIA can not mark file forward without completion certificate on work related files.",
@@ -1181,9 +1203,21 @@ const handleDeleteComment = async (commentId) => {
             });
             return;
         }
-        
-        // Restriction check: If work related and creator and before content is empty 
-        if (isWorkRelated && isCreator && beforeContent.length === 0) {
+
+        // Creator: every linked work_request_id must have before content
+        if (isCreator && workRequestIds.length > 0) {
+            const missingBeforeIds = workRequestIds.filter(
+                (wrId) => !beforeContent.some((item) => String(item.work_request_id) === String(wrId))
+            );
+            if (missingBeforeIds.length > 0) {
+                toast({
+                    title: "Action Not Allowed",
+                    description: `To mark file forward, add before content for request ID(s): ${missingBeforeIds.join(', ')}.`,
+                    variant: "destructive",
+                });
+                return;
+            }
+        } else if (isWorkRelated && isCreator && beforeContent.length === 0) {
             toast({
                 title: "Action Not Allowed",
                 description: "To mark file forward, you need to first add before content in the file.",
@@ -2033,12 +2067,15 @@ const handleDeleteComment = async (commentId) => {
                                     </div>
                                 )}
                                 <div>
-                                    <label className="text-sm font-medium text-gray-600">Video Archiving ID</label>
-                                    {file.work_request_id ? (
-                                        <>
-                                            <p className="text-lg font-semibold text-blue-600">#{file.work_request_id}</p>
-                                            <p className="text-sm text-gray-500">Linked to work request for video archiving</p>
-                                        </>
+                                    <label className="text-sm font-medium text-gray-600">Video Archiving IDs</label>
+                                    {workRequestEntries.length > 0 ? (
+                                        <div className="flex flex-wrap gap-2 mt-1">
+                                            {workRequestEntries.map((entry) => (
+                                                <Badge key={entry.id || entry.seq_order} variant="secondary" className="text-blue-700 bg-blue-50 border border-blue-200">
+                                                    #{entry.seq_order}: Request #{entry.work_request_id} (Locked)
+                                                </Badge>
+                                            ))}
+                                        </div>
                                     ) : (
                                         <p className="text-sm text-gray-500 italic">No video request linked</p>
                                     )}
@@ -2050,11 +2087,10 @@ const handleDeleteComment = async (commentId) => {
                                             onClick={handleOpenEditWorkRequest}
                                             className="mt-2 flex items-center"
                                         >
-                                            <Edit className="w-3.5 h-3.5 mr-1.5" />
-                                            Edit Video Archiving ID
+                                            <Plus className="w-3.5 h-3.5 mr-1.5" />
+                                            Add Video Archiving ID
                                         </Button>
                                     )}
-
                                 </div>
                                 {file.remarks && (
                                     <div>
@@ -2463,6 +2499,9 @@ const handleDeleteComment = async (commentId) => {
                                                             <Badge variant="secondary" className="text-xs">
                                                                 {item.content_type === 'video' ? 'Video' : 'Image'}
                                                             </Badge>
+                                                            <Badge variant="outline" className="text-xs bg-white/90 ml-1">
+                                                                Req #{item.work_request_id}
+                                                            </Badge>
                                                         </div>
                                                     </div>
                                                     {item.description && (
@@ -2523,6 +2562,9 @@ const handleDeleteComment = async (commentId) => {
                                                         <div className="absolute top-2 left-2">
                                                             <Badge variant="secondary" className="text-xs">
                                                                 📜 Certificate
+                                                            </Badge>
+                                                            <Badge variant="outline" className="text-xs bg-white/90 ml-1">
+                                                                Req #{item.work_request_id}
                                                             </Badge>
                                                         </div>
                                                     </div>
@@ -3207,46 +3249,74 @@ const handleDeleteComment = async (commentId) => {
                         <DialogHeader>
                             <DialogTitle>Edit Video Archiving ID</DialogTitle>
                         </DialogHeader>
-                        <div className="space-y-4">
-                            <div>
-                                <Label htmlFor="work_request_id">Video Archiving Request ID</Label>
-                                <Select
-                                    value={selectedWorkRequestId || 'none'}
-                                    onValueChange={setSelectedWorkRequestId}
-                                >
-                                    <SelectTrigger className="mt-1">
-                                        <SelectValue placeholder="Select Video Request ID (Optional)" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">No Video Request</SelectItem>
-                                        {workRequests.map((req) => (
-                                            <SelectItem key={req.id} value={req.id.toString()}>
-                                                #{req.id} - {req.address || 'No address'} ({req.complaint_type || 'No type'})
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <p className="text-sm text-gray-500 mt-1">
-                                    Link this file to a specific video archiving request for reference
-                                </p>
-                            </div>
+                    {/* Dedicated Edit Video Archiving ID Dialog */}
+                        <Dialog open={showEditWorkRequestModal} onOpenChange={setShowEditWorkRequestModal}>
+                            <DialogContent className="max-w-md">
+                                <DialogHeader>
+                                    <DialogTitle>Add Video Archiving ID</DialogTitle>
+                                </DialogHeader>
+                                <div className="space-y-4">
+                                    {workRequestEntries.length > 0 && (
+                                        <div>
+                                            <Label>Locked Video Archiving IDs</Label>
+                                            <div className="flex flex-wrap gap-2 mt-1.5">
+                                                {workRequestEntries.map((entry) => (
+                                                    <Badge
+                                                        key={entry.id || entry.seq_order}
+                                                        variant="secondary"
+                                                        className="text-blue-700 bg-blue-50 border border-blue-200"
+                                                    >
+                                                        #{entry.seq_order}: Request #{entry.work_request_id} (Locked)
+                                                    </Badge>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
 
-                            <div className="flex justify-end space-x-2 pt-4 border-t">
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setShowEditWorkRequestModal(false)}
-                                    disabled={savingWorkRequest}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    onClick={handleSaveWorkRequest}
-                                    disabled={savingWorkRequest}
-                                >
-                                    {savingWorkRequest ? 'Saving...' : 'Save Changes'}
-                                </Button>
-                            </div>
-                        </div>
+                                    <div>
+                                        <Label htmlFor="work_request_id">Append New Video Archiving Request ID</Label>
+
+                                        <Select
+                                            value={selectedWorkRequestId || 'none'}
+                                            onValueChange={setSelectedWorkRequestId}
+                                        >
+                                            <SelectTrigger className="mt-1">
+                                                <SelectValue placeholder="Select Video Request ID (Optional)" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="none">No Video Request</SelectItem>
+                                                {workRequests
+                                                    .filter((req) => !workRequestIds.includes(req.id))
+                                                    .map((req) => (
+                                                        <SelectItem key={req.id} value={req.id.toString()}>
+                                                            #{req.id} - {req.address || 'No address'} ({req.complaint_type || 'No type'})
+                                                        </SelectItem>
+                                                    ))}
+                                            </SelectContent>
+                                        </Select>
+                                        <p className="text-sm text-gray-500 mt-1">
+                                            Existing IDs cannot be edited or removed; new selections are appended in order.
+                                        </p>
+                                    </div>
+
+                                    <div className="flex justify-end space-x-2 pt-4 border-t">
+                                        <Button
+                                            variant="outline"
+                                            onClick={() => setShowEditWorkRequestModal(false)}
+                                            disabled={savingWorkRequest}
+                                        >
+                                            Cancel
+                                        </Button>
+                                        <Button
+                                            onClick={handleSaveWorkRequest}
+                                            disabled={savingWorkRequest}
+                                        >
+                                            {savingWorkRequest ? 'Saving...' : 'Save Changes'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </DialogContent>
+                        </Dialog>
                     </DialogContent>
                 </Dialog>
             </div>

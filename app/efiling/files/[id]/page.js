@@ -51,13 +51,25 @@ export default function FileDetail() {
 
     // Add admin check helper (Role IDs 1 and 2 represent admins based on your API middleware)
     const isAdmin = [1, 2].includes(parseInt(session?.user?.role));
+
+
+    const [showEditWorkRequestsModal, setShowEditWorkRequestsModal] = useState(false);
+    const [editingWorkRequestRows, setEditingWorkRequestRows] = useState([]);
+    const [savingWorkRequests, setSavingWorkRequests] = useState(false);
+    const [loadingWorkRequests, setLoadingWorkRequests] = useState(false);
+
+    const workRequestEntries = Array.isArray(file?.work_requests) ? file.work_requests : [];
+    const workRequestIds = Array.isArray(file?.work_request_ids)
+        ? file.work_request_ids
+        : workRequestEntries.map((r) => r.work_request_id);
+
     useEffect(() => {
         if (!session?.user?.id || !params.id) return;
         const loadData = async () => {
             await fetchFile();
             await fetchExtras();
             await fetchComments();
-            await fetchTimeline();
+            await fetchTimeline(); 
             await fetchPermissions();
         };
         loadData();
@@ -108,15 +120,42 @@ export default function FileDetail() {
         }
     };
 
-    const fetchWorkRequests = async () => {
+const fetchWorkRequests = async () => {
+        setLoadingWorkRequests(true);
         try {
             const res = await fetch('/api/requests?limit=1000&scope=efiling');
-            if (res.ok) {
-                const data = await res.json();
-                setWorkRequests(Array.isArray(data?.data) ? data.data : []);
+            const data = await res.json().catch(() => ({}));
+
+            if (!res.ok) {
+                console.error('Error fetching work requests:', res.status, data);
+                toast({
+                    title: "Error",
+                    description: data?.error || `Failed to load video requests (${res.status})`,
+                    variant: "destructive",
+                });
+                setWorkRequests([]);
+                return;
             }
+
+            const list = Array.isArray(data)
+                ? data
+                : Array.isArray(data?.data)
+                    ? data.data
+                    : Array.isArray(data?.requests)
+                        ? data.requests
+                        : [];
+
+            setWorkRequests(list);
         } catch (error) {
             console.error('Error fetching work requests:', error);
+            toast({
+                title: "Error",
+                description: "Failed to load video requests",
+                variant: "destructive",
+            });
+            setWorkRequests([]);
+        } finally {
+            setLoadingWorkRequests(false);
         }
     };
     const handleSaveSubject = async () => {
@@ -313,6 +352,67 @@ const handleSaveFileType = async () => {
             });
         } finally {
             setSavingFileInfo(false);
+        }
+    };
+
+    const handleOpenEditWorkRequests = () => {
+        if (checkFileClosed()) return;
+        if (!isAdmin) return;
+
+        setEditingWorkRequestRows(
+            workRequestEntries.map((entry, idx) => ({
+                id: entry.id,
+                seq_order: entry.seq_order ?? idx + 1,
+                work_request_id: entry.work_request_id ? String(entry.work_request_id) : 'none',
+            }))
+        );
+        fetchWorkRequests();
+        setShowEditWorkRequestsModal(true);
+    };
+
+    const handleSaveWorkRequests = async () => {
+        if (checkFileClosed()) return;
+        if (!isAdmin || !file) return;
+
+        setSavingWorkRequests(true);
+        try {
+            const payload = editingWorkRequestRows.map((row) => ({
+                id: row.id,
+                seq_order: row.seq_order,
+                work_request_id: row.work_request_id === 'none' ? null : parseInt(row.work_request_id, 10),
+            }));
+
+            const res = await fetch(`/api/efiling/files/${file.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ replace_work_requests: payload }),
+            });
+
+            if (res.ok) {
+                const updatedFile = await res.json();
+                setFile(updatedFile);
+                setShowEditWorkRequestsModal(false);
+                toast({
+                    title: "Success",
+                    description: "Video archiving request IDs updated successfully",
+                });
+            } else {
+                const error = await res.json();
+                toast({
+                    title: "Error",
+                    description: error.error || "Failed to update video archiving request IDs",
+                    variant: "destructive",
+                });
+            }
+        } catch (error) {
+            console.error('Error updating work request IDs:', error);
+            toast({
+                title: "Error",
+                description: "Failed to update video archiving request IDs",
+                variant: "destructive",
+            });
+        } finally {
+            setSavingWorkRequests(false);
         }
     };
 
@@ -1250,9 +1350,6 @@ const handleSaveFileType = async () => {
                                         size="sm"
                                         onClick={() => {
                                             if (checkFileClosed()) return;
-
-                                            setSelectedWorkRequestId(file?.work_request_id?.toString() || 'none');
-                                            fetchWorkRequests();
                                             setShowEditFileInfo(true);
                                         }}
                                         className="flex items-center"
@@ -1272,8 +1369,33 @@ const handleSaveFileType = async () => {
                                         </p>
                                     </div>
                                     <div>
-                                        <label className="text-sm font-medium text-gray-600">Work Request</label>
-                                        <p>{file.work_request_id ? `WR-${file.work_request_id}` : 'Not linked'}</p>
+                                        <div className="flex items-center justify-between">
+                                            <label className="text-sm font-medium text-gray-600">Work Requests</label>
+                                            {isAdmin && workRequestEntries.length > 0 && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={handleOpenEditWorkRequests}
+                                                    className="h-7 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                                >
+                                                    <Edit className="w-3.5 h-3.5 mr-1" />
+                                                    Edit IDs
+                                                </Button>
+                                            )}
+                                        </div>
+                                        {workRequestEntries.length > 0 ? (
+                                            <div className="flex flex-wrap gap-1.5 mt-1">
+                                                {workRequestEntries.map((entry, idx) => (
+                                                    <Badge key={entry.id || idx} variant="outline" className="text-xs">
+                                                        #{entry.seq_order ?? idx + 1}: WR-{entry.work_request_id}
+                                                    </Badge>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <p className="text-sm mt-1">
+                                                {file.work_request_id ? `WR-${file.work_request_id}` : 'Not linked'}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                             </CardContent>
@@ -1531,47 +1653,80 @@ const handleSaveFileType = async () => {
                         <DialogTitle>Edit File Information</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4">
-                        <div>
-                            <Label htmlFor="work_request_id">Video Archiving Request ID</Label>
-                            <Select
-                                value={selectedWorkRequestId || 'none'}
-                                onValueChange={setSelectedWorkRequestId}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Select Video Request ID (Optional)" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="none">No Video Request</SelectItem>
-                                    {workRequests.map((req) => (
-                                        <SelectItem key={req.id} value={req.id.toString()}>
-                                            #{req.id} - {req.address || 'No address'} ({req.complaint_type || 'No type'})
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <p className="text-sm text-gray-500 mt-1">
-                                Link this file to a specific video archiving request for reference
-                            </p>
-                        </div>
-
+                        <p className="text-sm text-gray-500">
+                            Video archiving request IDs are locked after entry. Admins can use &ldquo;Edit IDs&rdquo; under Assignment Information to modify existing links.
+                        </p>
                         <div className="flex justify-end space-x-2 pt-4 border-t">
                             <Button
                                 variant="outline"
                                 onClick={() => setShowEditFileInfo(false)}
                                 disabled={savingFileInfo}
                             >
-                                Cancel
-                            </Button>
-                            <Button
-                                onClick={handleSaveFileInfo}
-                                disabled={savingFileInfo}
-                            >
-                                {savingFileInfo ? 'Saving...' : 'Save Changes'}
+                                Close
                             </Button>
                         </div>
                     </div>
                 </DialogContent>
             </Dialog>
+
+            {/* Admin-only Edit Video Archiving Request IDs Dialog (no Add More) */}
+            {isAdmin && (
+                <Dialog open={showEditWorkRequestsModal} onOpenChange={setShowEditWorkRequestsModal}>
+                    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                        <DialogHeader>
+                            <DialogTitle>Edit Video Archiving Request IDs (Admin)</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                            {editingWorkRequestRows.map((row, idx) => (
+                                <div key={row.id || idx} className="space-y-1.5 border rounded-md p-3">
+                                    <Label htmlFor={`wr_edit_${row.id || idx}`}>
+                                        Video Archiving Request #{row.seq_order ?? idx + 1}
+                                    </Label>
+                                    <Select
+                                        value={row.work_request_id || 'none'}
+                                        onValueChange={(val) => {
+                                            setEditingWorkRequestRows((prev) =>
+                                                prev.map((item, i) =>
+                                                    i === idx ? { ...item, work_request_id: val } : item
+                                                )
+                                            );
+                                        }}
+                                    >
+                                        <SelectTrigger id={`wr_edit_${row.id || idx}`}>
+                                            <SelectValue placeholder="Select Video Request ID" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">Remove / No Video Request</SelectItem>
+                                            {workRequests.map((req) => (
+                                                <SelectItem key={req.id} value={req.id.toString()}>
+                                                    #{req.id} - {req.address || 'No address'} ({req.complaint_type || 'No type'})
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            ))}
+
+                            <div className="flex justify-end space-x-2 pt-4 border-t">
+                                <Button
+                                    variant="outline"
+                                    onClick={() => setShowEditWorkRequestsModal(false)}
+                                    disabled={savingWorkRequests}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    onClick={handleSaveWorkRequests}
+                                    disabled={savingWorkRequests}
+                                >
+                                    {savingWorkRequests ? 'Saving...' : 'Save Changes'}
+                                </Button>
+                            </div>
+                        </div>
+                    </DialogContent>
+                </Dialog>
+            )}
+
         </>
     );
 } 
