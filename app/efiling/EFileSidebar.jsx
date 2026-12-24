@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { 
-    Home, 
-    FileText, 
-    FolderOpen, 
-    Users, 
-    Settings, 
-    ChevronLeft, 
+import {
+    Home,
+    FileText,
+    FolderOpen,
+    Users,
+    Settings,
+    ChevronLeft,
     ChevronRight,
     Archive,
     Clock,
@@ -25,7 +25,7 @@ import {
     LogOut,
     MapPin,
     Map,
-    MessageCircle, KeyRound
+    MessageCircle, KeyRound, GitMerge
 } from "lucide-react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,8 @@ const links = [
         icon: <FileText className="w-5 h-5 mr-2" />,
         subItems: [
             { href: "/efiling/files", label: "Files", icon: <FileText className="w-4 h-4" /> },
-            { href: "/efiling/files/new", label: "Create New File", icon: <FileText className="w-4 h-4" /> }
+            { href: "/efiling/files/new", label: "Create New File", icon: <FileText className="w-4 h-4" /> },
+            { href: "/efiling/merge-files", label: "Merge Files", icon: <GitMerge className="w-5 h-5 mr-2" /> },
         ]
     },
     {
@@ -249,35 +250,34 @@ export function EFileSidebar() {
                     KWSC
                 </span>
             </div>
-            
+
             <nav className="flex-1 py-6 px-2 space-y-1 overflow-y-auto">
                 {links.map((link) => {
                     const active = isActive(link.href);
                     const expanded = isExpanded(link.href);
                     const hasSubItems = link.subItems && link.subItems.length > 0;
-                    
+
                     return (
                         <div key={link.href}>
                             <Link
                                 href={link.href}
-                                className={`flex items-center px-4 py-2 rounded-lg transition-colors font-medium text-base hover:bg-blue-800 hover:text-blue-200 ${
-                                    active ? "bg-blue-800 text-blue-200" : "text-white"
-                                }`}
+                                className={`flex items-center px-4 py-2 rounded-lg transition-colors font-medium text-base hover:bg-blue-800 hover:text-blue-200 ${active ? "bg-blue-800 text-blue-200" : "text-white"
+                                    }`}
                                 onClick={hasSubItems ? (e) => { e.preventDefault(); toggleExpanded(link.href); } : undefined}
                             >
-                                {React.cloneElement(link.icon, { 
-                                    className: collapsed ? "w-10 h-8 mr-0" : "w-8 h-8 mr-2" 
+                                {React.cloneElement(link.icon, {
+                                    className: collapsed ? "w-10 h-8 mr-0" : "w-8 h-8 mr-2"
                                 })}
                                 <span className={`transition-opacity duration-200 ${collapsed ? "opacity-0 w-0" : "opacity-100 w-auto ml-2"}`}>
                                     {link.label}
                                 </span>
                                 {hasSubItems && !collapsed && (
-                                    <ChevronRight 
+                                    <ChevronRight
                                         className={`ml-auto w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
                                     />
                                 )}
                             </Link>
-                            
+
                             {/* Sub-items */}
                             {hasSubItems && expanded && !collapsed && (
                                 <div className="ml-4 mt-1 space-y-1">
@@ -287,9 +287,8 @@ export function EFileSidebar() {
                                             <Link
                                                 key={subItem.href}
                                                 href={subItem.href}
-                                                className={`flex items-center px-4 py-2 rounded-lg transition-colors text-sm hover:bg-blue-700 hover:text-blue-100 ${
-                                                    subActive ? "bg-blue-700 text-blue-100" : "text-blue-200"
-                                                }`}
+                                                className={`flex items-center px-4 py-2 rounded-lg transition-colors text-sm hover:bg-blue-700 hover:text-blue-100 ${subActive ? "bg-blue-700 text-blue-100" : "text-blue-200"
+                                                    }`}
                                             >
                                                 {React.cloneElement(subItem.icon, { className: "w-4 h-4 mr-2" })}
                                                 <span>{subItem.label}</span>
@@ -302,15 +301,14 @@ export function EFileSidebar() {
                     );
                 })}
             </nav>
-            
+
             {/* Dual Portal Switch Button */}
             {isDualPortal && (
                 <div className="px-2 py-2 border-t border-blue-800">
                     <Link
                         href="/dashboard"
-                        className={`flex items-center px-3 py-2.5 rounded-lg transition-all font-medium text-sm bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white shadow-sm gap-2 ${
-                            collapsed ? "justify-center" : ""
-                        }`}
+                        className={`flex items-center px-3 py-2.5 rounded-lg transition-all font-medium text-sm bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white shadow-sm gap-2 ${collapsed ? "justify-center" : ""
+                            }`}
                         title="Switch to Works Management Portal"
                     >
                         <Archive className="w-5 h-5 flex-shrink-0" />
@@ -318,7 +316,7 @@ export function EFileSidebar() {
                     </Link>
                 </div>
             )}
-            
+
             <div className="mt-auto p-2 border-t border-blue-800">
                 <Button variant="ghost" size="icon" onClick={toggleSidebar} className="text-blue-300 hover:text-white w-full">
                     {collapsed ? <ChevronRight /> : <ChevronLeft />}

@@ -23,6 +23,16 @@ import CommentRichTextEditor, {
     sanitizeCommentHtml,
 } from "@/components/CommentRichTextEditor";
 
+const dedupeByKey = (items, keyFn) => {
+    const seen = new Set();
+    return items.filter((item) => {
+        const key = keyFn(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+};
+
 export default function FileDetail() {
     const { data: session } = useSession();
     const router = useRouter();
@@ -36,14 +46,18 @@ export default function FileDetail() {
     const [signatures, setSignatures] = useState([]);
     const [timeline, setTimeline] = useState([]);
     const [comments, setComments] = useState([]);
+    const [mergeInfo, setMergeInfo] = useState(null);
+    const [childTimelines, setChildTimelines] = useState([]);
+    const [mergedWorkRequestIds, setMergedWorkRequestIds] = useState([]);
+    const [workRequestSourceMap, setWorkRequestSourceMap] = useState({});
     const [newComment, setNewComment] = useState("");
     const [postingComment, setPostingComment] = useState(false);
     const [beforeContent, setBeforeContent] = useState([]);
-    const [workCertificates, setWorkCertificates] = useState([]); 
-    const [userRoleCode, setUserRoleCode] = useState(''); 
+    const [workCertificates, setWorkCertificates] = useState([]);
+    const [userRoleCode, setUserRoleCode] = useState('');
     const [userRole, setUserRole] = useState('');
     const [hasUserSigned, setHasUserSigned] = useState(false);
-    const [showEditWorkRequestModal, setShowEditWorkRequestModal] = useState(false); 
+    const [showEditWorkRequestModal, setShowEditWorkRequestModal] = useState(false);
     const [savingWorkRequest, setSavingWorkRequest] = useState(false);
     const [showMarkModal, setShowMarkModal] = useState(false);
     const [selectedAttachment, setSelectedAttachment] = useState(null);
@@ -72,11 +86,11 @@ export default function FileDetail() {
     const [attachmentName, setAttachmentName] = useState("");
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [timeLeft, setTimeLeft] = useState("");
-    const [isAllAttachmentsModalOpen, setIsAllAttachmentsModalOpen] = useState(false); 
+    const [isAllAttachmentsModalOpen, setIsAllAttachmentsModalOpen] = useState(false);
     const [tsoComment, setTsoComment] = useState("");
     const [tsoFlag, setTsoFlag] = useState(false);
     const [isSavingTsoComment, setIsSavingTsoComment] = useState(false);
-    
+
 
     // Page-by-page images rendered from PDF attachments, keyed by attachment id:
     // { [attachmentId]: { status: 'loading' | 'ready' | 'error', pages: string[] } }
@@ -137,34 +151,40 @@ export default function FileDetail() {
             await fetchExtras();
             await fetchTimeline();
             await fetchComments();
+            const info = await fetchMergeInfo();
+            await fetchMergedBundle(info);
             await fetchUserRole();
             await fetchPermissions();
         };
         loadData();
     }, [session?.user?.id, params.id, efilingUserId]);
 
+    const effectiveWorkRequestIds = Array.from(
+        new Set([...workRequestIds, ...mergedWorkRequestIds].map((id) => Number(id)).filter(Boolean))
+    );
+
     useEffect(() => {
-        if (workRequestIds.length > 0) {
-            fetchBeforeContent();
-            fetchWorkCertificates();
+        if (effectiveWorkRequestIds.length > 0) {
+            fetchBeforeContent(effectiveWorkRequestIds);
+            fetchWorkCertificates(effectiveWorkRequestIds);
         } else {
             setBeforeContent([]);
             setWorkCertificates([]);
         }
-    }, [JSON.stringify(workRequestIds)]);
+    }, [JSON.stringify(effectiveWorkRequestIds)]);
 
     useEffect(() => {
-            if (file?.tso_recommendation_comment) {
-                setTsoComment(file.tso_recommendation_comment || "");
-            }
-            if (file?.tso_flag !== undefined) {
-            setTsoFlag(file.tso_flag || false); 
-            }
-        }, [file]);
+        if (file?.tso_recommendation_comment) {
+            setTsoComment(file.tso_recommendation_comment || "");
+        }
+        if (file?.tso_flag !== undefined) {
+            setTsoFlag(file.tso_flag || false);
+        }
+    }, [file]);
 
 
     const shouldHideTimestamp = Boolean(
-        file?.file_type_code?.startsWith("EMG_") 
+        file?.file_type_code?.startsWith("EMG_")
     );
     // Resolves the correct downloadable URL for an attachment's file. Mirrors
     // the same normalization logic already used in the print/preview markup.
@@ -247,9 +267,9 @@ export default function FileDetail() {
             const res = await fetch(`/api/efiling/files/${params.id}/tso-comment`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
+                body: JSON.stringify({
                     comment: tsoComment,
-                    tso_flag: tsoFlag 
+                    tso_flag: tsoFlag
                 })
             });
 
@@ -442,52 +462,52 @@ export default function FileDetail() {
 
 
     const handleSaveWorkRequest = async () => {
-    if (checkFileClosed()) return;
-    if (!file) return;
+        if (checkFileClosed()) return;
+        if (!file) return;
 
-    if (!selectedWorkRequestId || selectedWorkRequestId === 'none') {
-        setShowEditWorkRequestModal(false);
-        return;
-    }
-
-    const nextId = parseInt(selectedWorkRequestId, 10);
-    if (workRequestIds.includes(nextId)) {
-        toast({
-            title: "Already Added",
-            description: `Request #${nextId} is already locked on this file.`,
-            variant: "destructive"
-        });
-        return;
-    }
-
-    setSavingWorkRequest(true);
-    try {
-        const res = await fetch(`/api/efiling/files/${file.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ append_work_request_id: nextId })
-        });
-
-        if (res.ok) {
-            const updatedFile = await res.json();
-            setFile(updatedFile);
-            setSelectedWorkRequestId('none');
+        if (!selectedWorkRequestId || selectedWorkRequestId === 'none') {
             setShowEditWorkRequestModal(false);
+            return;
+        }
+
+        const nextId = parseInt(selectedWorkRequestId, 10);
+        if (workRequestIds.includes(nextId)) {
             toast({
-                title: "Success",
-                description: `Video archiving ID #${nextId} added and locked.`
-            });
-        } else {
-            const error = await res.json();
-            toast({
-                title: "Error",
-                description: error.error || "Failed to add video archiving request ID",
+                title: "Already Added",
+                description: `Request #${nextId} is already locked on this file.`,
                 variant: "destructive"
             });
+            return;
         }
-    } finally {
-        setSavingWorkRequest(false);
-    }
+
+        setSavingWorkRequest(true);
+        try {
+            const res = await fetch(`/api/efiling/files/${file.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ append_work_request_id: nextId })
+            });
+
+            if (res.ok) {
+                const updatedFile = await res.json();
+                setFile(updatedFile);
+                setSelectedWorkRequestId('none');
+                setShowEditWorkRequestModal(false);
+                toast({
+                    title: "Success",
+                    description: `Video archiving ID #${nextId} added and locked.`
+                });
+            } else {
+                const error = await res.json();
+                toast({
+                    title: "Error",
+                    description: error.error || "Failed to add video archiving request ID",
+                    variant: "destructive"
+                });
+            }
+        } finally {
+            setSavingWorkRequest(false);
+        }
     };
     const handleSaveFileInfo = async () => {
         if (checkFileClosed()) return;
@@ -495,8 +515,6 @@ export default function FileDetail() {
 
         setSavingFileInfo(true);
         try {
-            const workRequestId = selectedWorkRequestId === 'none' ? null : parseInt(selectedWorkRequestId);
-
             const res = await fetch(`/api/efiling/files/${file.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
@@ -518,9 +536,19 @@ export default function FileDetail() {
                     description: "File information updated successfully"
                 });
 
-                // Refresh before content if work request ID changed
-                if (updatedFile.work_request_id) {
-                    fetchBeforeContent();
+                const updatedIds = Array.isArray(updatedFile.work_request_ids)
+                    ? updatedFile.work_request_ids
+                    : Array.isArray(updatedFile.work_requests)
+                        ? updatedFile.work_requests.map((r) => r.work_request_id)
+                        : workRequestIds;
+
+                const combinedIds = Array.from(
+                    new Set([...updatedIds, ...mergedWorkRequestIds].map((id) => Number(id)).filter(Boolean))
+                );
+
+                if (combinedIds.length > 0) {
+                    fetchBeforeContent(combinedIds);
+                    fetchWorkCertificates(combinedIds);
                 }
             } else {
                 const error = await res.json();
@@ -544,7 +572,7 @@ export default function FileDetail() {
 
     const fetchFile = async () => {
         setLoading(true);
-        try { 
+        try {
             const fileRes = await fetch(`/api/efiling/files/${params.id}`);
             if (!fileRes.ok) {
                 throw new Error(`File not found: ${fileRes.status}`);
@@ -559,13 +587,13 @@ export default function FileDetail() {
         }
     };
 
-const fetchPermissions = async () => {
+    const fetchPermissions = async () => {
         try {
             const permRes = await fetch(`/api/efiling/files/${params.id}/permissions`);
             if (permRes.ok) {
                 const permData = await permRes.json();
                 const permissions = permData.permissions;
-                
+
                 // Set role_code directly if returned
                 if (permData.role_code || permissions?.role_code) {
                     setUserRoleCode(String(permData.role_code || permissions?.role_code).toUpperCase());
@@ -751,23 +779,23 @@ const fetchPermissions = async () => {
         }
     };
 
-const handleDeleteAttachment = async (attachmentId, e) => {
-    if (checkFileClosed()) return;
-    e.stopPropagation(); 
-    if (!confirm("Are you sure you want to delete this attachment?")) return;
+    const handleDeleteAttachment = async (attachmentId, e) => {
+        if (checkFileClosed()) return;
+        e.stopPropagation();
+        if (!confirm("Are you sure you want to delete this attachment?")) return;
 
-    try {
-        const response = await fetch(`/api/efiling/files/delete-attachment/${attachmentId}`, {
-            method: 'DELETE',
-        });
-        const data = await response.json();
+        try {
+            const response = await fetch(`/api/efiling/files/delete-attachment/${attachmentId}`, {
+                method: 'DELETE',
+            });
+            const data = await response.json();
 
-        if (response.ok && data.success) {
-            toast({ title: "Success", description: "Attachment deleted successfully" });
-            fetchExtras();
-        } else {
-            toast({ title: "Error", description: data.error || "Failed to delete attachment", variant: "destructive" });
-        }
+            if (response.ok && data.success) {
+                toast({ title: "Success", description: "Attachment deleted successfully" });
+                fetchExtras();
+            } else {
+                toast({ title: "Error", description: data.error || "Failed to delete attachment", variant: "destructive" });
+            }
         } catch (error) {
             console.error('Error deleting attachment:', error);
             toast({
@@ -777,7 +805,7 @@ const handleDeleteAttachment = async (attachmentId, e) => {
             });
         }
     };
- 
+
 
     const handleOpenEditPage = (pageId) => {
         router.push(`/efilinguser/files/${params.id}/add-page?pageId=${pageId}&mode=edit`);
@@ -803,6 +831,21 @@ const handleDeleteAttachment = async (attachmentId, e) => {
             toast({ title: "Error", description: "Unexpected error deleting note sheet", variant: "destructive" });
         }
     };
+
+    const fetchMergeInfo = async () => {
+        try {
+            const res = await fetch(`/api/efiling/files/${params.id}/merge-info`);
+            if (res.ok) {
+                const info = await res.json();
+                setMergeInfo(info);
+                return info;
+            }
+        } catch (e) {
+            console.error('Merge info load error', e);
+        }
+        return null;
+    };
+
     const fetchTimeline = async () => {
         try {
             const res = await fetch(`/api/efiling/files/${params.id}/timeline`);
@@ -828,10 +871,15 @@ const handleDeleteAttachment = async (attachmentId, e) => {
         }
     };
 
-    const fetchBeforeContent = async () => {
+    const fetchBeforeContent = async (ids = effectiveWorkRequestIds) => {
         try {
+            const uniqueIds = Array.from(new Set((ids || []).map((id) => Number(id)).filter(Boolean)));
+            if (uniqueIds.length === 0) {
+                setBeforeContent([]);
+                return;
+            }
             const results = await Promise.all(
-                workRequestIds.map(async (wrId) => {
+                uniqueIds.map(async (wrId) => {
                     const res = await fetch(`/api/before-content?workRequestId=${wrId}`);
                     if (!res.ok) return [];
                     const data = await res.json();
@@ -839,16 +887,25 @@ const handleDeleteAttachment = async (attachmentId, e) => {
                     return list.map((item) => ({ ...item, work_request_id: item.work_request_id ?? wrId }));
                 })
             );
-            setBeforeContent(results.flat());
+            const deduped = dedupeByKey(
+                results.flat(),
+                (x) => x.id ?? `${x.work_request_id}-${x.link}`
+            );
+            setBeforeContent(deduped);
         } catch (e) {
             console.error('Before content load error', e);
         }
     };
 
-    const fetchWorkCertificates = async () => {
+    const fetchWorkCertificates = async (ids = effectiveWorkRequestIds) => {
         try {
+            const uniqueIds = Array.from(new Set((ids || []).map((id) => Number(id)).filter(Boolean)));
+            if (uniqueIds.length === 0) {
+                setWorkCertificates([]);
+                return;
+            }
             const results = await Promise.all(
-                workRequestIds.map(async (wrId) => {
+                uniqueIds.map(async (wrId) => {
                     const res = await fetch(`/api/images/work-request?work_request_id=${wrId}`);
                     if (!res.ok) return [];
                     const data = await res.json();
@@ -858,10 +915,91 @@ const handleDeleteAttachment = async (attachmentId, e) => {
                         .map((item) => ({ ...item, work_request_id: item.work_request_id ?? wrId }));
                 })
             );
-            setWorkCertificates(results.flat());
+            const deduped = dedupeByKey(
+                results.flat(),
+                (x) => x.id ?? `${x.work_request_id}-${x.link}`
+            );
+            setWorkCertificates(deduped);
         } catch (e) {
             console.error('Work certificates load error', e);
         }
+    };
+
+    const fetchMergedBundle = async (info) => {
+        if (!info || info.role !== 'PARENT' || !Array.isArray(info.children) || info.children.length === 0) {
+            setChildTimelines([]);
+            setMergedWorkRequestIds([]);
+            setWorkRequestSourceMap({});
+            return;
+        }
+
+        const bundleRes = await fetch(`/api/efiling/files/${params.id}/merged-bundle`);
+        if (!bundleRes.ok) return;
+        const bundle = await bundleRes.json();
+
+        // Keep parent pages in their existing reversed order, then append each child's pages reversed (latest on top)
+        const rawChildPages = (bundle.pages || []).filter((p) => p.source_role === 'CHILD');
+        const childOrder = (info.children || []).map((c) => c.id);
+        const orderedChildPages = [];
+
+        childOrder.forEach((childId) => {
+            const pagesForChild = rawChildPages.filter((p) => p.source_file_id === childId);
+            orderedChildPages.push(...[...pagesForChild].reverse());
+        });
+
+        const includedChildIds = new Set(childOrder);
+        const remainingChildPages = rawChildPages.filter((p) => !includedChildIds.has(p.source_file_id));
+        orderedChildPages.push(...[...remainingChildPages].reverse());
+
+        setPages((prev) => {
+            const parentOnly = prev.filter((p) => p.source_role !== 'CHILD');
+            return [...parentOnly, ...orderedChildPages];
+        });
+
+        const parentLabel = `PARENT FILE: ${file?.file_number || bundle.parent_file_number}`;
+        const childAttachments = (bundle.attachments || []).filter((a) => a.source_role === 'CHILD');
+        const childSignatures = (bundle.signatures || []).filter((s) => s.source_role === 'CHILD');
+        const childComments = (bundle.comments || []).filter((c) => c.source_role === 'CHILD');
+
+        setAttachments((prev) => [
+            ...prev.filter((a) => a.source_role !== 'CHILD').map((a) => ({ ...a, source_label: a.source_label || parentLabel })),
+            ...childAttachments,
+        ]);
+        setSignatures((prev) => [
+            ...prev.filter((s) => s.source_role !== 'CHILD').map((s) => ({ ...s, source_label: s.source_label || parentLabel })),
+            ...childSignatures,
+        ]);
+        setComments((prev) => [
+            ...prev.filter((c) => c.source_role !== 'CHILD').map((c) => ({ ...c, source_label: c.source_label || parentLabel })),
+            ...childComments,
+        ]);
+
+        setMergedWorkRequestIds(Array.isArray(bundle.merged_work_request_ids) ? bundle.merged_work_request_ids : []);
+
+        // Map each work_request_id to which files reference it (for labeling when IDs differ)
+        const sourceMap = {};
+        workRequestIds.forEach((wrId) => {
+            sourceMap[wrId] = [parentLabel];
+        });
+        for (const ch of bundle.children || []) {
+            const chBundle = (bundle.pages || []).filter((p) => p.source_file_id === ch.id);
+            const chLabel = `CHILD FILE: ${ch.file_number}`;
+            // Fetch child timeline separately so parent timeline stays first, then each child
+            const tRes = await fetch(`/api/efiling/files/${ch.id}/timeline`);
+            if (tRes.ok) {
+                const tData = await tRes.json();
+                setChildTimelines((prev) => {
+                    const withoutDup = prev.filter((x) => x.id !== ch.id);
+                    return [...withoutDup, { id: ch.id, file_number: ch.file_number, events: tData.events || [] }];
+                });
+            }
+            if (chBundle.length >= 0 && Array.isArray(ch.work_request_ids)) {
+                ch.work_request_ids.forEach((wrId) => {
+                    sourceMap[wrId] = Array.from(new Set([...(sourceMap[wrId] || []), chLabel]));
+                });
+            }
+        }
+        setWorkRequestSourceMap(sourceMap);
     };
 
     const postComment = async () => {
@@ -889,81 +1027,81 @@ const handleDeleteAttachment = async (attachmentId, e) => {
             setPostingComment(false);
         }
     };
-// Helper function to check if the user can edit/delete a comment
-const canModifyComment = (comment) => {
-    if (!session?.user) return false;
-    if (isCcOnly) return false;
+    // Helper function to check if the user can edit/delete a comment
+    const canModifyComment = (comment) => {
+        if (!session?.user) return false;
+        if (isCcOnly) return false;
 
-    console.log("Comment User ID:", comment.user_id, typeof comment.user_id);
-    console.log("Session User ID:", session.user.id, typeof session.user.id);
-    console.log("Session Role:", session?.user?.role, "Fetched Role:", userRole);
+        console.log("Comment User ID:", comment.user_id, typeof comment.user_id);
+        console.log("Session User ID:", session.user.id, typeof session.user.id);
+        console.log("Session Role:", session?.user?.role, "Fetched Role:", userRole);
 
-    const isCommentCreator = String(comment.user_id) === String(session.user.id);
-    const privilegedRoles = ['superadmin', 'CEO', 'Chief IT Officer'];
-    const isAuthorizedRole = privilegedRoles.includes(session.user.role) || privilegedRoles.includes(userRole);
+        const isCommentCreator = String(comment.user_id) === String(session.user.id);
+        const privilegedRoles = ['superadmin', 'CEO', 'Chief IT Officer'];
+        const isAuthorizedRole = privilegedRoles.includes(session.user.role) || privilegedRoles.includes(userRole);
 
-    return isCommentCreator || isAuthorizedRole;
-};
+        return isCommentCreator || isAuthorizedRole;
+    };
 
-// Handle initiating comment edit mode
-const handleStartEditComment = (comment) => {
-    if (checkFileClosed()) return;
-    setEditingCommentId(comment.id);
-    setEditCommentText(comment.text);
-};
+    // Handle initiating comment edit mode
+    const handleStartEditComment = (comment) => {
+        if (checkFileClosed()) return;
+        setEditingCommentId(comment.id);
+        setEditCommentText(comment.text);
+    };
 
-// Handle saving edited comment (PUT)
-const handleSaveEditComment = async (commentId) => {
-    if (checkFileClosed()) return;
-    if (!editCommentText.trim()) return;
+    // Handle saving edited comment (PUT)
+    const handleSaveEditComment = async (commentId) => {
+        if (checkFileClosed()) return;
+        if (!editCommentText.trim()) return;
 
-    try {
-        setUpdatingComment(true);
-        const res = await fetch(`/api/efiling/files/${params.id}/comments/${commentId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                text: editCommentText.trim(),
-                user_id: session?.user?.id
-            })
-        });
+        try {
+            setUpdatingComment(true);
+            const res = await fetch(`/api/efiling/files/${params.id}/comments/${commentId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    text: editCommentText.trim(),
+                    user_id: session?.user?.id
+                })
+            });
 
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.error || 'Failed to update comment');
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.error || 'Failed to update comment');
+            }
+
+            setEditingCommentId(null);
+            setEditCommentText("");
+            await fetchComments();
+            toast({ title: 'Success', description: 'Comment updated successfully' });
+        } catch (e) {
+            toast({ title: 'Error', description: e.message, variant: 'destructive' });
+        } finally {
+            setUpdatingComment(false);
         }
+    };
 
-        setEditingCommentId(null);
-        setEditCommentText("");
-        await fetchComments();
-        toast({ title: 'Success', description: 'Comment updated successfully' });
-    } catch (e) {
-        toast({ title: 'Error', description: e.message, variant: 'destructive' });
-    } finally {
-        setUpdatingComment(false);
-    }
-};
+    // Handle deleting comment (DELETE)
+    const handleDeleteComment = async (commentId) => {
+        if (!confirm("Are you sure you want to delete this comment?")) return;
 
-// Handle deleting comment (DELETE)
-const handleDeleteComment = async (commentId) => { 
-    if (!confirm("Are you sure you want to delete this comment?")) return;
+        try {
+            const res = await fetch(`/api/efiling/files/${params.id}/comments/${commentId}?userId=${session?.user?.id}`, {
+                method: 'DELETE'
+            });
 
-    try {
-        const res = await fetch(`/api/efiling/files/${params.id}/comments/${commentId}?userId=${session?.user?.id}`, {
-            method: 'DELETE'
-        });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.error || 'Failed to delete comment');
+            }
 
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.error || 'Failed to delete comment');
+            await fetchComments();
+            toast({ title: 'Success', description: 'Comment deleted successfully' });
+        } catch (e) {
+            toast({ title: 'Error', description: e.message, variant: 'destructive' });
         }
-
-        await fetchComments();
-        toast({ title: 'Success', description: 'Comment deleted successfully' });
-    } catch (e) {
-        toast({ title: 'Error', description: e.message, variant: 'destructive' });
-    }
-};
+    };
     const formatDate = (dateString) => {
         if (!dateString) return '-';
         return new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1783,11 +1921,11 @@ const handleDeleteComment = async (commentId) => {
                     </div>
                     <div className="flex space-x-2 no-print">
                         {canEdit && isCreator && !isCcOnly && (
-                            <Button 
+                            <Button
                                 onClick={() => {
                                     if (checkFileClosed()) return;
                                     router.push(`/efilinguser/files/${file.id}/edit-document`);
-                                }} 
+                                }}
                                 className="bg-blue-600 hover:bg-blue-700"
                             >
                                 <Edit className="w-4 h-4 mr-2" />
@@ -1815,7 +1953,7 @@ const handleDeleteComment = async (commentId) => {
                     </div>
                 </div>
 
-                {isCcOnly && ( 
+                {isCcOnly && (
                     <div className="mb-4 p-4 bg-violet-50 border border-violet-200 rounded-lg no-print flex-shrink-0">
                         <div className="flex items-start gap-2">
                             <Eye className="w-5 h-5 text-violet-600 mt-0.5" />
@@ -1847,7 +1985,7 @@ const handleDeleteComment = async (commentId) => {
                                             className="flex items-center"
                                         >
                                             <Edit className="w-4 h-4 mr-2" />
-                                            Edit File Information 
+                                            Edit File Information
                                         </Button>
                                     )}
 
@@ -1857,7 +1995,32 @@ const handleDeleteComment = async (commentId) => {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
                                         <label className="text-sm font-medium text-gray-600">File Number</label>
-                                        <p className="text-lg font-semibold">{file.file_number}</p>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <p className="text-lg font-semibold">{file.file_number}</p>
+                                            {mergeInfo?.is_merged && (
+                                                <Badge className="bg-purple-100 text-purple-800">
+                                                    {mergeInfo.role === 'PARENT' ? 'Merged File' : 'Merged into another file'}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {mergeInfo?.role === 'PARENT' && (
+                                            <p className="text-sm text-gray-600 mt-1">
+                                                <span className="font-medium">Merged with:</span>{' '}
+                                                {mergeInfo.children.map((c) => c.file_number).join(', ')}
+                                            </p>
+                                        )}
+                                        {mergeInfo?.role === 'CHILD' && mergeInfo.parent && (
+                                            <p className="text-sm text-gray-600 mt-1">
+                                                <span className="font-medium">Parent file:</span>{' '}
+                                                <button
+                                                    type="button"
+                                                    className="text-blue-600 hover:underline"
+                                                    onClick={() => router.push(`/efilinguser/files/${mergeInfo.parent.id}`)}
+                                                >
+                                                    {mergeInfo.parent.file_number}
+                                                </button>
+                                            </p>
+                                        )}
                                     </div>
                                     <div>
                                         <label className="text-sm font-medium text-gray-600">Status</label>
@@ -1941,7 +2104,7 @@ const handleDeleteComment = async (commentId) => {
                                 {(() => {
                                     const activeCode = (userRoleCode || '').toString().toUpperCase();
                                     const activeRoleName = (userRole || '').toString().toUpperCase();
-                                    
+
                                     // TSO secretary and CSO can add CEO recommendation notes
                                     const isTsoOrCsoUser =
                                         activeCode === 'TSO_CEO_SEC' ||
@@ -1981,8 +2144,8 @@ const handleDeleteComment = async (commentId) => {
                                                     onChange={(e) => setTsoFlag(e.target.checked)}
                                                     className="w-4 h-4 text-violet-600 border-violet-300 rounded focus:ring-violet-500"
                                                 />
-                                                <label 
-                                                    htmlFor="tsoFlagCheckbox" 
+                                                <label
+                                                    htmlFor="tsoFlagCheckbox"
                                                     className="text-sm font-semibold text-violet-900 cursor-pointer select-none"
                                                 >
                                                     Flag Important
@@ -1990,24 +2153,24 @@ const handleDeleteComment = async (commentId) => {
                                             </div>
                                             {/* ------------------------------------------- */}
                                             {(() => {
-                                                    const hasCommentOrFlag = Boolean(commentHtmlToPlainText(tsoComment)) || Boolean(tsoFlag);
-                                                    const savedCommentPlain = commentHtmlToPlainText(file?.tso_recommendation_comment || '');
-                                                    const currentCommentPlain = commentHtmlToPlainText(tsoComment || '');
-                                                    const hasChanges =
-                                                        currentCommentPlain !== savedCommentPlain ||
-                                                        Boolean(tsoFlag) !== Boolean(file?.tso_flag);
+                                                const hasCommentOrFlag = Boolean(commentHtmlToPlainText(tsoComment)) || Boolean(tsoFlag);
+                                                const savedCommentPlain = commentHtmlToPlainText(file?.tso_recommendation_comment || '');
+                                                const currentCommentPlain = commentHtmlToPlainText(tsoComment || '');
+                                                const hasChanges =
+                                                    currentCommentPlain !== savedCommentPlain ||
+                                                    Boolean(tsoFlag) !== Boolean(file?.tso_flag);
 
-                                                    return (
-                                                        <Button
-                                                            size="sm"
-                                                            onClick={handleSaveTsoComment}
-                                                            disabled={isSavingTsoComment || (!hasCommentOrFlag && !hasChanges)}
-                                                            className="bg-violet-700 hover:bg-violet-800 text-white"
-                                                        >
-                                                            {isSavingTsoComment ? "Saving..." : "Save Recommendation for CEO"}
-                                                        </Button>
-                                                    );
-                                                })()}
+                                                return (
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={handleSaveTsoComment}
+                                                        disabled={isSavingTsoComment || (!hasCommentOrFlag && !hasChanges)}
+                                                        className="bg-violet-700 hover:bg-violet-800 text-white"
+                                                    >
+                                                        {isSavingTsoComment ? "Saving..." : "Save Recommendation for CEO"}
+                                                    </Button>
+                                                );
+                                            })()}
                                         </div>
                                     );
                                 })()}
@@ -2068,17 +2231,36 @@ const handleDeleteComment = async (commentId) => {
                                 )}
                                 <div>
                                     <label className="text-sm font-medium text-gray-600">Video Archiving IDs</label>
-                                    {workRequestEntries.length > 0 ? (
-                                        <div className="flex flex-wrap gap-2 mt-1">
-                                            {workRequestEntries.map((entry) => (
-                                                <Badge key={entry.id || entry.seq_order} variant="secondary" className="text-blue-700 bg-blue-50 border border-blue-200">
-                                                    #{entry.seq_order}: Request #{entry.work_request_id} (Locked)
-                                                </Badge>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <p className="text-sm text-gray-500 italic">No video request linked</p>
-                                    )}
+                                    {(() => {
+                                        const parentIds = new Set(workRequestEntries.map((e) => Number(e.work_request_id)));
+                                        const childOnlyIds = effectiveWorkRequestIds.filter((id) => !parentIds.has(Number(id)));
+
+                                        if (workRequestEntries.length === 0 && childOnlyIds.length === 0) {
+                                            return <p className="text-sm text-gray-500 italic">No video request linked</p>;
+                                        }
+
+                                        return (
+                                            <div className="flex flex-wrap gap-2 mt-1">
+                                                {workRequestEntries.map((entry) => (
+                                                    <Badge key={entry.id || entry.seq_order} variant="secondary" className="text-blue-700 bg-blue-50 border border-blue-200">
+                                                        #{entry.seq_order}: Request #{entry.work_request_id} (Locked)
+                                                    </Badge>
+                                                ))}
+                                                {childOnlyIds.map((wrId) => {
+                                                    const sources = workRequestSourceMap[wrId] || ['Merged Child'];
+                                                    return (
+                                                        <Badge
+                                                            key={`merged-wr-${wrId}`}
+                                                            variant="secondary"
+                                                            className="text-purple-700 bg-purple-50 border border-purple-200"
+                                                        >
+                                                            Request #{wrId} ({sources.join(', ')})
+                                                        </Badge>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })()}
 
                                     {isCreator && !isCcOnly && (
                                         <Button
@@ -2132,6 +2314,12 @@ const handleDeleteComment = async (commentId) => {
 
                             <div className="print-file-info">
                                 <div className="info-row"><strong>File Number:&nbsp;</strong> {file?.file_number}</div>
+                                {mergeInfo?.role === 'PARENT' && mergeInfo.children.length > 0 && (
+                                    <div className="info-row">
+                                        <strong>Reference Files:&nbsp;</strong>
+                                        {mergeInfo.children.map((c) => c.file_number).join(', ')}
+                                    </div>
+                                )}
                                 <div className="info-row"><strong>Department:&nbsp;</strong> {file?.department_name}</div>
                                 <div className="info-row"><strong>Category:&nbsp;</strong> {file?.category_name}</div>
                                 <div className="info-row"><strong>Status:&nbsp;</strong> {file?.status_name}</div>
@@ -2407,10 +2595,12 @@ const handleDeleteComment = async (commentId) => {
                             <CardContent>
                                 <DocumentSignatureSystem
                                     fileId={params.id}
-                                    
                                     userRole={userRole}
                                     canEditDocument={canAddSignature && !isCcOnly}
                                     hasUserSigned={hasUserSigned}
+                                    isMergedParent={mergeInfo?.role === 'PARENT'}
+                                    mergedSignatures={signatures}
+                                    mergedComments={comments}
                                     onSignatureAdded={(signature) => {
                                         if (checkFileClosed()) return;
                                         console.log('Signature added:', signature);
@@ -2433,7 +2623,7 @@ const handleDeleteComment = async (commentId) => {
                                     }}
                                     onCommentAdded={(comment) => {
                                         if (checkFileClosed()) return;
-                                        
+
                                         console.log('Comment added:', comment);
                                         // Refresh comments list
                                         fetchComments();
@@ -2573,7 +2763,7 @@ const handleDeleteComment = async (commentId) => {
                                                             {item.description}
                                                         </p>
                                                     )}
-                                                    
+
                                                 </div>
                                             );
                                         })}
@@ -2592,10 +2782,10 @@ const handleDeleteComment = async (commentId) => {
                                                 variant="outline"
                                                 size="sm"
                                                 onClick={() => {
-                                                        if (checkFileClosed()) return;
-                                                        setShowAttachmentUpload(true);
-                                                    }}                                                
-                                                    className="flex items-center gap-2 w-full justify-center"
+                                                    if (checkFileClosed()) return;
+                                                    setShowAttachmentUpload(true);
+                                                }}
+                                                className="flex items-center gap-2 w-full justify-center"
                                             >
                                                 <Plus className="w-4 h-4" />
                                                 Add Attachment
@@ -2682,27 +2872,62 @@ const handleDeleteComment = async (commentId) => {
                             <CardHeader>
                                 <CardTitle>Status Timeline</CardTitle>
                             </CardHeader>
-                            <CardContent>
-                                {timeline.length === 0 ? (
-                                    <p className="text-sm text-gray-500">No timeline events available.</p>
-                                ) : (
-                                    <div className="space-y-3">
-                                        {timeline.map((ev, idx) => (
-                                            <div key={idx} className="flex items-start gap-3">
-                                                <div className={`w-2 h-2 mt-2 rounded-full ${ev.type === 'CREATED' ? 'bg-green-500' : ev.type === 'ASSIGNED' ? 'bg-blue-500' : 'bg-purple-500'}`}></div>
-                                                <div className="flex-1">
-                                                    <div className="text-sm font-medium">{ev.title}</div>
-                                                    <div className="text-xs text-gray-500">{formatDate(ev.timestamp)}</div>
-                                                    {ev.meta && (ev.meta.remarks) && (
-                                                        <div className="text-xs text-gray-600 mt-1">
-                                                            {ev.meta.remarks && <div>Remarks: {ev.meta.remarks}</div>}
-                                                        </div>
-                                                    )}
+                            <CardContent className="space-y-5">
+                                <div>
+                                    {mergeInfo?.role === 'PARENT' && (
+                                        <div className="text-xs font-semibold uppercase tracking-wide text-purple-700 mb-2">
+                                            Parent File: {file.file_number}
+                                        </div>
+                                    )}
+                                    {timeline.length === 0 ? (
+                                        <p className="text-sm text-gray-500">No timeline events available.</p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {timeline.map((ev, idx) => (
+                                                <div key={ev.id || idx} className="flex items-start gap-3">
+                                                    <div className={`w-2 h-2 mt-2 rounded-full ${ev.type === 'CREATED' ? 'bg-green-500' : ev.type === 'ASSIGNED' ? 'bg-blue-500' : 'bg-purple-500'}`}></div>
+                                                    <div className="flex-1">
+                                                        <div className="text-sm font-medium">{ev.title}</div>
+                                                        <div className="text-xs text-gray-500">{formatDate(ev.timestamp)}</div>
+                                                        {ev.meta && (ev.meta.remarks) && (
+                                                            <div className="text-xs text-gray-600 mt-1">
+                                                                {ev.meta.remarks && <div>Remarks: {ev.meta.remarks}</div>}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {mergeInfo?.role === 'PARENT' && childTimelines.map((child) => (
+                                    <div key={child.id} className="border-t pt-4">
+                                        <div className="text-xs font-semibold uppercase tracking-wide text-blue-700 mb-2">
+                                            Child File: {child.file_number}
+                                        </div>
+                                        {(!child.events || child.events.length === 0) ? (
+                                            <p className="text-sm text-gray-500">No timeline events available.</p>
+                                        ) : (
+                                            <div className="space-y-3">
+                                                {child.events.map((ev, idx) => (
+                                                    <div key={ev.id || idx} className="flex items-start gap-3">
+                                                        <div className={`w-2 h-2 mt-2 rounded-full ${ev.type === 'CREATED' ? 'bg-green-500' : ev.type === 'ASSIGNED' ? 'bg-blue-500' : 'bg-purple-500'}`}></div>
+                                                        <div className="flex-1">
+                                                            <div className="text-sm font-medium">{ev.title}</div>
+                                                            <div className="text-xs text-gray-500">{formatDate(ev.timestamp)}</div>
+                                                            {ev.meta && (ev.meta.remarks) && (
+                                                                <div className="text-xs text-gray-600 mt-1">
+                                                                    {ev.meta.remarks && <div>Remarks: {ev.meta.remarks}</div>}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ))}
                                             </div>
-                                        ))}
+                                        )}
                                     </div>
-                                )}
+                                ))}
                             </CardContent>
                         </Card>
                     </div>
@@ -3173,7 +3398,7 @@ const handleDeleteComment = async (commentId) => {
                             <DialogTitle>Edit File Information</DialogTitle>
                         </DialogHeader>
                         <div className="space-y-4">
-                           
+
                             <div className="border-t pt-4">
                                 <h4 className="text-sm font-semibold mb-4">Costing & Budget Information</h4>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3249,7 +3474,7 @@ const handleDeleteComment = async (commentId) => {
                         <DialogHeader>
                             <DialogTitle>Edit Video Archiving ID</DialogTitle>
                         </DialogHeader>
-                    {/* Dedicated Edit Video Archiving ID Dialog */}
+                        {/* Dedicated Edit Video Archiving ID Dialog */}
                         <Dialog open={showEditWorkRequestModal} onOpenChange={setShowEditWorkRequestModal}>
                             <DialogContent className="max-w-md">
                                 <DialogHeader>

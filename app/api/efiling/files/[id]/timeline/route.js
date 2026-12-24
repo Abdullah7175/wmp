@@ -21,7 +21,38 @@ export async function GET(request, { params }) {
         const userId = parseInt(session.user.id);
         const isAdmin = [1, 2].includes(parseInt(session.user.role));
         
-        const hasAccess = await checkFileAccess(client, parseInt(id), userId, isAdmin);
+        const numericFileId = parseInt(id, 10);
+        if (Number.isNaN(numericFileId)) {
+            return NextResponse.json({ error: 'Invalid file ID' }, { status: 400 });
+        }
+
+        let hasAccess = await checkFileAccess(client, numericFileId, userId, isAdmin);
+
+        // Read-only fallback: allow merged-parent viewers to read child timelines
+        if (!hasAccess) {
+            const mergeCheck = await client.query(
+                `
+                SELECT parent_file_id
+                FROM efiling_file_merges
+                WHERE child_file_id = $1
+                `,
+                [numericFileId]
+            );
+
+            for (const row of mergeCheck.rows) {
+                const parentAllowed = await checkFileAccess(
+                    client,
+                    parseInt(row.parent_file_id, 10),
+                    userId,
+                    isAdmin
+                );
+                if (parentAllowed) {
+                    hasAccess = true;
+                    break;
+                }
+            }
+        }
+
         if (!hasAccess) {
             return NextResponse.json(
                 { error: 'Forbidden - You do not have access to this file' },
