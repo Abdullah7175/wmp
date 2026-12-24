@@ -13,6 +13,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import MarkToModal from "../../components/MarkToModal";
+import {
+    getCompletionCertificateBlock,
+    roleRequiresCompletionCertificate,
+} from "@/lib/efilingCompletionCertificate";
 
 export default function FileDetail() {
     const { data: session } = useSession();
@@ -33,6 +37,8 @@ export default function FileDetail() {
     const [savingFileInfo, setSavingFileInfo] = useState(false);
     const [canMarkTo, setCanMarkTo] = useState(true);
     const [isCcOnly, setIsCcOnly] = useState(false);
+    const [requireCompletionCertificate, setRequireCompletionCertificate] = useState(false);
+    const [workCertificates, setWorkCertificates] = useState([]);
     // Add with existing state variables around line 28
     const [isEditingSubject, setIsEditingSubject] = useState(false);
     const [editedSubject, setEditedSubject] = useState("");
@@ -74,6 +80,40 @@ export default function FileDetail() {
         };
         loadData();
     }, [session?.user?.id, params.id]);
+
+    useEffect(() => {
+        const ids = Array.from(new Set((workRequestIds || []).map((id) => Number(id)).filter(Boolean)));
+        if (ids.length === 0) {
+            setWorkCertificates([]);
+            return;
+        }
+
+        let active = true;
+        (async () => {
+            try {
+                const results = await Promise.all(
+                    ids.map(async (wrId) => {
+                        const res = await fetch(`/api/images/work-request?work_request_id=${wrId}`);
+                        if (!res.ok) return [];
+                        const data = await res.json();
+                        const imagesArray = Array.isArray(data) ? data : (data.data || []);
+                        return imagesArray
+                            .filter((item) => item.is_certificate === true)
+                            .map((item) => ({ ...item, work_request_id: item.work_request_id ?? wrId }));
+                    })
+                );
+                if (active) setWorkCertificates(results.flat());
+            } catch (e) {
+                console.error('Work certificates load error', e);
+                if (active) setWorkCertificates([]);
+            }
+        })();
+
+        return () => {
+            active = false;
+        };
+    }, [JSON.stringify(workRequestIds)]);
+
     const checkFileClosed = () => {
         if (file?.status_id === 7 || file?.status_name?.toLowerCase() === 'closed' || file?.status_id === 9 || file?.status_name?.toLowerCase() === 'discarded') {
             toast({
@@ -85,6 +125,27 @@ export default function FileDetail() {
         }
         return false; // File is open
     };
+    const openMarkModal = () => {
+        if (checkFileClosed()) return;
+
+        if (requireCompletionCertificate) {
+            const certificateCheck = getCompletionCertificateBlock({
+                workRequestIds,
+                workCertificates,
+                isWorkRelated: Boolean(workRequestIds.length > 0 || file?.is_work_related),
+            });
+            if (certificateCheck.blocked) {
+                toast({
+                    title: "Action Not Allowed",
+                    description: certificateCheck.message,
+                    variant: "destructive",
+                });
+                return;
+            }
+        }
+
+        setShowMarkModal(true);
+    };
     const fetchPermissions = async () => {
         try {
             const permRes = await fetch(`/api/efiling/files/${params.id}/permissions`);
@@ -93,6 +154,13 @@ export default function FileDetail() {
                 const permissions = permData.permissions;
                 setIsCcOnly(permissions?.isCcOnly || false);
                 setCanMarkTo(permissions?.isCcOnly ? false : (permissions?.canMarkTo !== false));
+                setRequireCompletionCertificate(
+                    roleRequiresCompletionCertificate({
+                        requireCompletionCertificate:
+                            permData.require_completion_certificate ?? permissions?.require_completion_certificate,
+                        roleCode: permData.role_code || permissions?.role_code,
+                    })
+                );
             }
         } catch (e) {
             console.error('Error loading permissions:', e);
@@ -1547,11 +1615,7 @@ const handleSaveFileType = async () => {
                             <CardContent className="space-y-2">
                                 {canMarkTo && !isCcOnly ? (
                                 <Button variant="outline" className="w-full justify-start" 
-                                onClick={() => {if (checkFileClosed()) return;
-
-                                
-                                
-                                setShowMarkModal(true)}}>
+                                onClick={openMarkModal}>
                                     <Forward className="w-4 h-4 mr-2" />
                                     Mark / Forward File
                                 </Button>

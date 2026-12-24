@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import { auth } from '@/auth';
 import { canEditFile, canAddPages, getWorkflowState } from '@/lib/efilingWorkflowStateManager';
 import { isTeamMember, canMarkFile } from '@/lib/efilingTeamManager';
+import { getRoleRequiresCompletionCertificate } from '@/lib/efilingCompletionCertificate';
 
 /**
  * GET /api/efiling/files/[id]/permissions
@@ -48,6 +49,8 @@ export async function GET(request, { params }) {
             
             // Admin has full permissions
             return NextResponse.json({ 
+                role_code: null,
+                require_completion_certificate: false,
                 permissions: {
                     canEdit: true,
                     canView: true,
@@ -62,7 +65,9 @@ export async function GET(request, { params }) {
                     isCreator: false,
                     isAssigned: false,
                     hasSigned: false,
-                    requiresSignature: false
+                    requiresSignature: false,
+                    role_code: null,
+                    require_completion_certificate: false
                 }
             });
         }
@@ -284,8 +289,19 @@ export async function GET(request, { params }) {
                 assignedRole: file.assigned_role_code
             }
         };
+
+        const requireCompletionCertificate = await getRoleRequiresCompletionCertificate(client, {
+            roleId: userEfiling.efiling_role_id,
+            roleCode: userEfiling.role_code,
+        });
+        permissions.role_code = userEfiling.role_code || null;
+        permissions.require_completion_certificate = requireCompletionCertificate;
         
-        return NextResponse.json({ permissions });
+        return NextResponse.json({
+            role_code: userEfiling.role_code || null,
+            require_completion_certificate: requireCompletionCertificate,
+            permissions,
+        });
         
     } catch (error) {
         console.error('Error checking permissions:', error);

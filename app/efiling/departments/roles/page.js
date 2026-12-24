@@ -162,6 +162,7 @@ export default function DepartmentRoles() {
                                         <TableHead>Department</TableHead>
                                         <TableHead>Description</TableHead>
                                         <TableHead>Status</TableHead>
+                                        <TableHead>Certificate required</TableHead>
                                         <TableHead>Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -188,6 +189,11 @@ export default function DepartmentRoles() {
                                             <TableCell>
                                                 <Badge className={role.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
                                                     {role.is_active ? 'Active' : 'Inactive'}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge className={role.require_completion_certificate ? "bg-amber-100 text-amber-800" : "bg-gray-100 text-gray-700"}>
+                                                    {role.require_completion_certificate ? 'Yes' : 'No'}
                                                 </Badge>
                                             </TableCell>
                                             <TableCell>

@@ -17,6 +17,10 @@ import DocumentSignatureSystem from "../../components/DocumentSignatureSystem";
 import MarkToModal from "../../components/MarkToModal";
 import { useEfilingUser } from "@/context/EfilingUserContext";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
+import {
+    getCompletionCertificateBlock,
+    roleRequiresCompletionCertificate,
+} from "@/lib/efilingCompletionCertificate";
 import { loadPdfJs, fetchPdfArrayBuffer } from "@/lib/setupPdfJs";
 import CommentRichTextEditor, {
     commentHtmlToPlainText,
@@ -56,6 +60,7 @@ export default function FileDetail() {
     const [workCertificates, setWorkCertificates] = useState([]);
     const [userRoleCode, setUserRoleCode] = useState('');
     const [userRole, setUserRole] = useState('');
+    const [requireCompletionCertificate, setRequireCompletionCertificate] = useState(false);
     const [hasUserSigned, setHasUserSigned] = useState(false);
     const [showEditWorkRequestModal, setShowEditWorkRequestModal] = useState(false);
     const [savingWorkRequest, setSavingWorkRequest] = useState(false);
@@ -137,6 +142,12 @@ export default function FileDetail() {
                     const code = (userObj.role_code || userObj.role_name || '').toString().toUpperCase();
                     setUserRole(userObj.role_name || '');
                     setUserRoleCode(code);
+                    setRequireCompletionCertificate(
+                        roleRequiresCompletionCertificate({
+                            requireCompletionCertificate: userObj.require_completion_certificate,
+                            roleCode: code,
+                        })
+                    );
                 }
             }
         } catch (e) {
@@ -597,6 +608,18 @@ export default function FileDetail() {
                 // Set role_code directly if returned
                 if (permData.role_code || permissions?.role_code) {
                     setUserRoleCode(String(permData.role_code || permissions?.role_code).toUpperCase());
+                }
+                if (
+                    permData.require_completion_certificate !== undefined ||
+                    permissions?.require_completion_certificate !== undefined
+                ) {
+                    setRequireCompletionCertificate(
+                        roleRequiresCompletionCertificate({
+                            requireCompletionCertificate:
+                                permData.require_completion_certificate ?? permissions?.require_completion_certificate,
+                            roleCode: permData.role_code || permissions?.role_code || userRoleCode,
+                        })
+                    );
                 }
 
                 setIsHigherAuthority(permissions?.isHigherAuthority || false);
@@ -1320,26 +1343,20 @@ export default function FileDetail() {
 
         const isWorkRelated = Boolean(workRequestIds.length > 0 || file?.is_work_related);
 
-        // DIR_CIA: every linked work_request_id must have at least 1 completion certificate
-        if (userRoleCode === 'DIR_CIA' && workRequestIds.length > 0) {
-            const missingCertIds = workRequestIds.filter(
-                (wrId) => !workCertificates.some((cert) => String(cert.work_request_id) === String(wrId))
-            );
-            if (missingCertIds.length > 0) {
+        if (requireCompletionCertificate) {
+            const certificateCheck = getCompletionCertificateBlock({
+                workRequestIds,
+                workCertificates,
+                isWorkRelated,
+            });
+            if (certificateCheck.blocked) {
                 toast({
                     title: "Action Not Allowed",
-                    description: `CIA cannot mark file forward without completion certificate for request ID(s): ${missingCertIds.join(', ')}.`,
+                    description: certificateCheck.message,
                     variant: "destructive",
                 });
                 return;
             }
-        } else if (userRoleCode === 'DIR_CIA' && isWorkRelated && workCertificates.length === 0) {
-            toast({
-                title: "Action Not Allowed",
-                description: "CIA can not mark file forward without completion certificate on work related files.",
-                variant: "destructive",
-            });
-            return;
         }
 
         // Creator: every linked work_request_id must have before content

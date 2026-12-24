@@ -26,9 +26,8 @@ export async function GET(request, { params }) {
         const client = await connectToDatabase();
 
         try {
-            // First, try to find by efiling_users.id, if not found, try by users.id
-            let userResult = await client.query(
-                `SELECT 
+            const userSelectSql = (includeCertificateFlag, whereClause) => `
+                SELECT 
                     u.id,
                     u.name,
                     u.email,
@@ -65,60 +64,35 @@ export async function GET(request, { params }) {
                     d.name as department_name,
                     r.name as role_name,
                     r.code as role_code
+                    ${includeCertificateFlag ? ', r.require_completion_certificate' : ''}
                 FROM users u
                 JOIN efiling_users eu ON u.id = eu.user_id
                 LEFT JOIN efiling_departments d ON eu.department_id = d.id
                 LEFT JOIN efiling_roles r ON eu.efiling_role_id = r.id
-                WHERE eu.id = $1`,
-                [id]
-            );
+                WHERE ${whereClause}`;
 
-            // If not found by efiling_users.id, try by users.id
-            if (userResult.rows.length === 0) {
-                userResult = await client.query(
-                    `SELECT 
-                        u.id,
-                        u.name,
-                        u.email,
-                        u.contact_number,
-                        u.cnic,
-                        u.created_date,
-                        u.updated_date,
-                        eu.id as efiling_user_id,
-                        eu.employee_id,
-                        eu.designation,
-                        eu.address,
-                        eu.department_id,
-                        eu.efiling_role_id,
-                        eu.supervisor_id,
-                        eu.approval_level,
-                        eu.approval_amount_limit,
-                        eu.can_sign,
-                        eu.can_create_files,
-                        eu.can_approve_files,
-                        eu.can_reject_files,
-                        eu.can_transfer_files,
-                        eu.max_concurrent_files,
-                        eu.preferred_signature_method,
-                        eu.signature_settings,
-                        eu.notification_preferences,
-                        eu.is_active,
-                        eu.created_at,
-                        eu.updated_at,
-                        eu.google_email,
-                        eu.district_id,
-                        eu.town_id,
-                        eu.subtown_id,
-                        eu.division_id,
-                        d.name as department_name,
-                        r.name as role_name
-                    FROM users u
-                    JOIN efiling_users eu ON u.id = eu.user_id
-                    LEFT JOIN efiling_departments d ON eu.department_id = d.id
-                    LEFT JOIN efiling_roles r ON eu.efiling_role_id = r.id
-                    WHERE u.id = $1`,
+            const fetchUser = async (includeCertificateFlag) => {
+                let userResult = await client.query(
+                    userSelectSql(includeCertificateFlag, 'eu.id = $1'),
                     [id]
                 );
+                if (userResult.rows.length === 0) {
+                    userResult = await client.query(
+                        userSelectSql(includeCertificateFlag, 'u.id = $1'),
+                        [id]
+                    );
+                }
+                return userResult;
+            };
+
+            let userResult;
+            try {
+                userResult = await fetchUser(true);
+            } catch (columnError) {
+                if (!String(columnError.message || '').includes('require_completion_certificate')) {
+                    throw columnError;
+                }
+                userResult = await fetchUser(false);
             }
 
             if (userResult.rows.length === 0) {

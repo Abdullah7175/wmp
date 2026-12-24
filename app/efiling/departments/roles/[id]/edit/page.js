@@ -43,7 +43,8 @@ export default function EditEfilingRole() {
             can_assign_files: false,
             can_close_files: false
         },
-        is_active: true
+        is_active: true,
+        require_completion_certificate: false
     });
 
     // Load role data and dependencies
@@ -105,7 +106,8 @@ export default function EditEfilingRole() {
                             can_assign_files: false,
                             can_close_files: false
                         },
-                    is_active: roleData.is_active !== undefined ? roleData.is_active : true
+                    is_active: roleData.is_active !== undefined ? roleData.is_active : true,
+                    require_completion_certificate: roleData.require_completion_certificate === true
                 });
 
                 // Fetch pre-selected allowed file types based on the role code
@@ -388,6 +390,22 @@ export default function EditEfilingRole() {
                                 placeholder="Enter role description"
                                 rows={3}
                             />
+                        </div>
+
+                        <div className="flex items-start space-x-2 rounded-md border p-3 bg-amber-50/60">
+                            <input
+                                type="checkbox"
+                                id="require_completion_certificate"
+                                checked={formData.require_completion_certificate === true}
+                                onChange={(e) => handleInputChange('require_completion_certificate', e.target.checked)}
+                                className="mt-1 rounded border-gray-300 text-blue-600 focus:ring-blue-500 h-4 w-4"
+                            />
+                            <div>
+                                <Label htmlFor="require_completion_certificate">Require work completion certificate before marking forward</Label>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Users with this role cannot mark a work-related file forward until each linked work request has a completion certificate.
+                                </p>
+                            </div>
                         </div>
 
                         {/* Permissions */}
