@@ -150,7 +150,7 @@ export async function GET(request) {
 
 export async function POST(request) {
     try {
-        const { name, code, description, department_id, permissions, is_active, allowed_file_type_ids } = await request.json();
+        const { name, code, description, department_id, permissions, is_active, allowed_file_type_ids, require_completion_certificate } = await request.json();
 
         // Validate required fields
         if (!name || !code) {
@@ -180,8 +180,8 @@ export async function POST(request) {
             }
 
             const query = `
-                INSERT INTO efiling_roles (name, code, description, department_id, permissions, is_active)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO efiling_roles (name, code, description, department_id, permissions, is_active, require_completion_certificate)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
                 RETURNING *
             `;
 
@@ -191,7 +191,8 @@ export async function POST(request) {
                 description || null, 
                 department_id || null, 
                 permissions ? JSON.stringify(permissions) : null,
-                is_active !== undefined ? is_active : true
+                is_active !== undefined ? is_active : true,
+                require_completion_certificate === true
             ]);
 
             const roleCode = code.toUpperCase();
@@ -239,6 +240,7 @@ export async function POST(request) {
                         department_id, 
                         permissions, 
                         is_active,
+                        require_completion_certificate: require_completion_certificate === true,
                         allowed_file_type_ids,
                         description: `Role "${name}" (${code}) created`
                     }
@@ -272,7 +274,7 @@ export async function POST(request) {
 
 export async function PUT(request) {
     try {
-        const { id, name, code, description, department_id, permissions, is_active, allowed_file_type_ids } = await request.json();
+        const { id, name, code, description, department_id, permissions, is_active, allowed_file_type_ids, require_completion_certificate } = await request.json();
 
         if (!id) {
             return NextResponse.json(
@@ -327,6 +329,7 @@ export async function PUT(request) {
                     department_id = COALESCE($5, department_id),
                     permissions = COALESCE($6, permissions),
                     is_active = COALESCE($7, is_active),
+                    require_completion_certificate = COALESCE($8, require_completion_certificate),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = $1
                 RETURNING *
@@ -339,7 +342,8 @@ export async function PUT(request) {
                 description, 
                 department_id, 
                 permissions ? JSON.stringify(permissions) : null,
-                is_active
+                is_active,
+                typeof require_completion_certificate === 'boolean' ? require_completion_certificate : null
             ]);
 
             // Handle Allowed File Types (can_create_roles jsonb update)
@@ -385,6 +389,7 @@ export async function PUT(request) {
                         department_id, 
                         permissions, 
                         is_active,
+                        require_completion_certificate,
                         allowed_file_type_ids,
                         description: `Role "${name}" (${newCode}) updated`
                     }

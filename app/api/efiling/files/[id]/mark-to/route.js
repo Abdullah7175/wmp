@@ -19,6 +19,10 @@ import {
 } from '@/lib/efilingWorkflowStateManager';
 import { sendWhatsAppMessage } from '@/lib/whatsappService';
 import { isCcOnlyOnFile } from '@/lib/authMiddleware';
+import {
+    checkFileCompletionCertificates,
+    getRoleRequiresCompletionCertificate,
+} from '@/lib/efilingCompletionCertificate';
 
 
 
@@ -429,6 +433,22 @@ export async function POST(request, { params }) {
         const currentUser = currentUserRes.rows[0];
         const currentUserEfilingId = currentUser.id;
         const currentUserRoleCode = (currentUser.role_code || '').toUpperCase();
+
+        const requiresCompletionCertificate = await getRoleRequiresCompletionCertificate(client, {
+            roleId: currentUser.efiling_role_id,
+            roleCode: currentUser.role_code,
+        });
+        if (requiresCompletionCertificate) {
+            const certificateCheck = await checkFileCompletionCertificates(client, fileId);
+            if (certificateCheck.blocked) {
+                await client.query('ROLLBACK');
+                return NextResponse.json({
+                    error: certificateCheck.message,
+                    code: 'COMPLETION_CERTIFICATE_REQUIRED',
+                    missing_work_request_ids: certificateCheck.missingIds,
+                }, { status: 403 });
+            }
+        }
 
         // CC-only users can view the file but cannot mark/forward
         if (await isCcOnlyOnFile(client, fileId, currentUserEfilingId, fileRow)) {

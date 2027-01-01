@@ -25,7 +25,10 @@ export default function DocumentSignatureSystem({
     userRole,
     canEditDocument,
     hasUserSigned = false,
-    viewOnly = false
+    viewOnly = false,
+    isMergedParent = false,
+    mergedSignatures = null,
+    mergedComments = null,
 }) {
     const { data: session } = useSession();
     const { toast } = useToast();
@@ -87,11 +90,24 @@ export default function DocumentSignatureSystem({
     useEffect(() => {
         if (fileId) {
             loadFileDetails();
-            loadSignatures();
-            loadComments();
             loadUserSignatures();
+            if (!isMergedParent) {
+                loadSignatures();
+                loadComments();
+            }
         }
-    }, [fileId, efilingUserId]);
+    }, [fileId, efilingUserId, isMergedParent]);
+
+    // Sync merged parent + child arrays when viewing a merged parent file
+    useEffect(() => {
+        if (!isMergedParent) return;
+        if (Array.isArray(mergedSignatures)) {
+            setSignatures(mergedSignatures);
+        }
+        if (Array.isArray(mergedComments)) {
+            setComments(mergedComments);
+        }
+    }, [isMergedParent, mergedSignatures, mergedComments]);
 
     const loadFileDetails = async () => {
     try {
@@ -895,6 +911,11 @@ const addCommentToDocument = async () => {
                             {renderSignatureImage(signature)}
                             <div className="min-w-0">
                                 <div className="font-medium">{signature.user_name}</div>
+                                {signature.source_label ? (
+                                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                            {signature.source_label}
+                                        </span>
+                                    ) : null}
                                 <div className="text-sm text-gray-500">
                                     {new Date(signature.timestamp).toLocaleString()}
                                 </div>
@@ -934,6 +955,11 @@ const addCommentToDocument = async () => {
                         <div className="flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2">
                                 <span className="font-medium">{comment.user_name}</span>
+                                {comment.source_label ? (
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                        {comment.source_label}
+                                    </span>
+                                ) : null}
                                 {comment.user_role ? (
                                     <>
                                         <span className="text-sm text-gray-500">•</span>
