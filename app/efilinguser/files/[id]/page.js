@@ -2252,7 +2252,26 @@ const handleDeleteComment = async (commentId) => {
                                 </div>
                             </div>
                         )}
-
+                        {/* Print-only Comments Section */}
+                        {comments.length > 0 && (
+                            <div className="print-only print-section comments-section">
+                                <h3>Comments ({comments.length})</h3>
+                                <div className="print-comments-grid">
+                                    {comments.map((c, idx) => (
+                                        <div key={c.id || idx} className="print-comment-item">
+                                            <div className="print-comment-header">{c.user_name}</div>
+                                            {!shouldHideTimestamp && (
+                                                <div style={{ color: '#666', fontSize: '7pt', marginBottom: '2mm' }}>{formatDate(c.timestamp)}</div>
+                                            )}
+                                            <div
+                                                className="print-comment-content"
+                                                dangerouslySetInnerHTML={{ __html: sanitizeCommentHtml(c.text || "") }}
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                         {/* Print-only Attachments Section */}
                         {attachments.length > 0 && (
                             <div className="print-only print-section attachments-section">
@@ -2324,26 +2343,7 @@ const handleDeleteComment = async (commentId) => {
                             </div>
                         )}
 
-                        {/* Print-only Comments Section */}
-                        {comments.length > 0 && (
-                            <div className="print-only print-section comments-section">
-                                <h3>Comments ({comments.length})</h3>
-                                <div className="print-comments-grid">
-                                    {comments.map((c, idx) => (
-                                        <div key={c.id || idx} className="print-comment-item">
-                                            <div className="print-comment-header">{c.user_name}</div>
-                                            {!shouldHideTimestamp && (
-                                                <div style={{ color: '#666', fontSize: '7pt', marginBottom: '2mm' }}>{formatDate(c.timestamp)}</div>
-                                            )}
-                                            <div
-                                                className="print-comment-content"
-                                                dangerouslySetInnerHTML={{ __html: sanitizeCommentHtml(c.text || "") }}
-                                            />
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
+
                     </div>
 
                     <div className="space-y-6 no-print overflow-y-auto pr-2">
